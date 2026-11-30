@@ -13,6 +13,7 @@ import com.example.core.VetTriageAssessment
 import com.example.core.describeAppCheckDiagnostic
 import com.example.core.describeAppCheckProviderForLog
 import com.example.core.isAppCheckTokenError
+import com.example.core.isBillingOrCreditsDepletedError
 import com.example.data.model.*
 import com.example.data.repository.AdminAiDiagnosticRepository
 import com.example.data.repository.AdminAiDiagnosticResult
@@ -54,7 +55,8 @@ sealed interface AiUiState {
 
     data class Error(
         val message: String,
-        val diagnosticDetail: String? = null
+        val diagnosticDetail: String? = null,
+        val canRetry: Boolean = true
     ) : AiUiState
 }
 
@@ -64,7 +66,8 @@ sealed interface AiWorkPlanUiState {
     data class Success(val plan: AiWorkPlan) : AiWorkPlanUiState
     data class Error(
         val message: String,
-        val diagnosticDetail: String? = null
+        val diagnosticDetail: String? = null,
+        val canRetry: Boolean = true
     ) : AiWorkPlanUiState
 }
 
@@ -252,7 +255,8 @@ class AiViewModel(
                 Log.e(TAG, "Firebase AI generation failed: ${buildDiagnosticLog(e)}", e)
                 _uiState.value = AiUiState.Error(
                     message = formatAiErrorMessage(e, language),
-                    diagnosticDetail = buildDiagnosticLog(e)
+                    diagnosticDetail = buildDiagnosticLog(e),
+                    canRetry = isRetryableAiError(e)
                 )
             }
         }
@@ -308,7 +312,8 @@ class AiViewModel(
                     Log.e(TAG, "Work plan generation failed (horizon=$planHorizon): ${buildDiagnosticLog(e)}", e)
                     _workPlanState.value = AiWorkPlanUiState.Error(
                         message = formatAiErrorMessage(e, language),
-                        diagnosticDetail = buildDiagnosticLog(e)
+                        diagnosticDetail = buildDiagnosticLog(e),
+                        canRetry = isRetryableAiError(e)
                     )
                 }
             )
@@ -379,7 +384,8 @@ class AiViewModel(
                     Log.e(TAG, "Vet health report analysis failed: ${buildDiagnosticLog(e)}", e)
                     _photoAnalysisState.value = AiUiState.Error(
                         message = formatAiErrorMessage(e, language),
-                        diagnosticDetail = buildDiagnosticLog(e)
+                        diagnosticDetail = buildDiagnosticLog(e),
+                        canRetry = isRetryableAiError(e)
                     )
                 }
             )
@@ -430,7 +436,8 @@ class AiViewModel(
                     Log.e(TAG, "Voice draft failed: ${buildDiagnosticLog(e)}", e)
                     _uiState.value = AiUiState.Error(
                         message = formatAiErrorMessage(e, language),
-                        diagnosticDetail = buildDiagnosticLog(e)
+                        diagnosticDetail = buildDiagnosticLog(e),
+                        canRetry = isRetryableAiError(e)
                     )
                 }
             )
@@ -489,6 +496,26 @@ class AiViewModel(
         return "$errorChain | $appCheckMeta".take(420)
     }
 
+    internal fun isRetryableAiError(e: Throwable): Boolean {
+        if (isBillingOrCreditsDepletedError(e)) return false
+        val rawLower = buildString {
+            var cur: Throwable? = e
+            while (cur != null) {
+                append(cur.javaClass.simpleName).append(' ')
+                append(cur.message.orEmpty()).append(' ')
+                cur = cur.cause
+            }
+        }.lowercase()
+        val isNonRetryableConfigError =
+            rawLower.contains("servicedisabled") ||
+                rawLower.contains("service_disabled") ||
+                rawLower.contains("api has not been used") ||
+                rawLower.contains("not enabled") ||
+                rawLower.contains("api_key_invalid") ||
+                rawLower.contains("invalidapikey")
+        return !isNonRetryableConfigError
+    }
+
     internal fun formatAiErrorMessage(e: Throwable, language: AppLanguage): String {
         val rawLower = buildString {
             var cur: Throwable? = e
@@ -498,6 +525,15 @@ class AiViewModel(
                 cur = cur.cause
             }
         }.lowercase()
+
+        // 0. Billing / Prepayment Credits Depleted (NEVER misclassify as App Check or generic API permission)
+        if (isBillingOrCreditsDepletedError(e)) {
+            return if (language == AppLanguage.HINDI) {
+                "Billing / Prepayment Credits समाप्त: प्रोजेक्ट (gen-lang-client-0821187064) के Google AI Studio प्रीपेमेंट क्रेडिट समाप्त हो गए हैं। App Check सही काम कर रहा है — कृपया एडमिन https://ai.studio/projects पर जाकर Billing व क्रेडिट जोड़ें।"
+            } else {
+                "Billing / Prepayment Credits Depleted: Prepayment credits for project (gen-lang-client-0821187064) are exhausted. App Check is working properly — please manage project billing and add credits at https://ai.studio/projects."
+            }
+        }
 
         // 1. Network / Connectivity Error
         if (
@@ -511,9 +547,9 @@ class AiViewModel(
             rawLower.contains("socket")
         ) {
             return if (language == AppLanguage.HINDI) {
-                "Network Error: इंटरनेट कनेक्शन नहीं मिल रहा है। कृपया मोबाइल डेटा / Wi-Fi जाँचें और 'पुनः प्रयास करें' दबाएँ।"
+                "Network Error (इंटरनेट बंद): इंटरनेट कनेक्शन नहीं मिल रहा है। कृपया मोबाइल डेटा / Wi-Fi चालू करें और 'पुनः प्रयास करें' दबाएँ।"
             } else {
-                "Network Error: No internet connection detected. Please check mobile data/Wi-Fi and retry."
+                "Network Error: No internet connection detected. Please turn on mobile data/Wi-Fi and retry."
             }
         }
 
@@ -557,7 +593,31 @@ class AiViewModel(
             }
         }
 
-        // 4. HTTP 401 — Authentication / Invalid App Check Token / API Key Error
+        // 4A. Authentication Failed (User Login / Session Error — distinct from App Check)
+        val isExplicitAppCheck = rawLower.contains("app check") ||
+            rawLower.contains("appcheck") ||
+            rawLower.contains("attestation")
+        val isUserAuthLoginError = !isExplicitAppCheck && (
+            rawLower.contains("firebaseauth") ||
+                rawLower.contains("no signed-in") ||
+                rawLower.contains("not signed in") ||
+                rawLower.contains("id token") ||
+                rawLower.contains("session expired") ||
+                rawLower.contains("login required") ||
+                rawLower.contains("requires recent login") ||
+                rawLower.contains("sign in") ||
+                rawLower.contains("sign-in") ||
+                rawLower.contains("user_disabled")
+            )
+        if (isUserAuthLoginError) {
+            return if (language == AppLanguage.HINDI) {
+                "Authentication Failed (लॉगिन समस्या): आपका लॉगिन सत्र समाप्त हो गया है या खाता सत्यापित नहीं है। कृपया लॉगआउट करके दोबारा Google / Staff Login करें।"
+            } else {
+                "Authentication Failed (Login Error): Your login session has expired or your account is not authenticated. Please sign out and sign in again."
+            }
+        }
+
+        // 4B. HTTP 401 — App Check Token Invalid / Unauthenticated
         if (
             rawLower.contains("401") ||
             rawLower.contains("unauthenticated") ||
@@ -566,16 +626,23 @@ class AiViewModel(
             rawLower.contains("api_key_invalid") ||
             rawLower.contains("firebase app check token is invalid")
         ) {
+            if (rawLower.contains("invalidapikey") || rawLower.contains("api_key_invalid")) {
+                return if (language == AppLanguage.HINDI) {
+                    "API Permission Error (अमान्य API कॉन्फ़िगरेशन): प्रोजेक्ट (gen-lang-client-0821187064) की API कुंजी या कॉन्फ़िगरेशन मान्य नहीं है। कृपया एडमिन से Firebase कॉन्फ़िगरेशन जाँच कराएँ।"
+                } else {
+                    "API Permission Error (Invalid API Configuration): Project API key or configuration is invalid. Admin must check Firebase settings."
+                }
+            }
             val diag = describeAppCheckDiagnostic(language)
             val base = if (language == AppLanguage.HINDI) {
-                "HTTP 401 (Authentication / App Check Token त्रुटि): ऐप सुरक्षा सत्यापन टोकन मान्य नहीं हुआ। कृपया मोबाइल की स्वचालित तारीख-समय (Auto Date & Time) व इंटरनेट जाँचें, ऐप बंद करके दोबारा खोलें और 'पुनः प्रयास करें' दबाएँ।"
+                "HTTP 401 (App Check असफल): Firebase App Check सत्यापन टोकन मान्य नहीं हुआ। कृपया मोबाइल की स्वचालित तारीख-समय (Auto Date & Time) व इंटरनेट जाँचें, ऐप बंद करके दोबारा खोलें और 'पुनः प्रयास करें' दबाएँ।"
             } else {
-                "HTTP 401 (Authentication / App Check Token Error): App verification token was rejected. Check Auto Date & Time and network, reopen the app, and retry."
+                "HTTP 401 (App Check Failed): Firebase App Check verification token was rejected. Check Auto Date & Time and network, reopen the app, and retry."
             }
             return if (diag.isNullOrBlank()) base else "$base\n$diag"
         }
 
-        // 5. HTTP 403 — Permission Denied / API Disabled / App Check Attestation Error
+        // 5. HTTP 403 — Distinct App Check Attestation Failed vs API Permission Denied
         if (
             rawLower.contains("403") ||
             rawLower.contains("servicedisabled") ||
@@ -584,29 +651,23 @@ class AiViewModel(
             rawLower.contains("permission_denied") ||
             rawLower.contains("permission denied") ||
             rawLower.contains("forbidden") ||
-            rawLower.contains("billing") ||
             rawLower.contains("api key") ||
             isAppCheckTokenError(e)
         ) {
-            val isServiceOrBilling = rawLower.contains("servicedisabled") ||
-                rawLower.contains("service_disabled") ||
-                rawLower.contains("not enabled") ||
-                rawLower.contains("api has not been used") ||
-                rawLower.contains("billing")
-            if (isServiceOrBilling) {
-                return if (language == AppLanguage.HINDI) {
-                    "HTTP 403 (API Permission त्रुटि): Firebase AI Logic सेवा या प्रोजेक्ट अनुमति सक्षम नहीं है। नीचे वास्तविक Error Log देखें और एडमिन से सत्यापित कराएँ।"
+            if (isExplicitAppCheck) {
+                val diag = describeAppCheckDiagnostic(language)
+                val base = if (language == AppLanguage.HINDI) {
+                    "HTTP 403 (App Check असफल): Firebase App Check सत्यापन अस्वीकृत हुआ। Debug APK में रजिस्टर्ड Debug Token और Release APK में Play Integrity व Google Play Services जाँचें।"
                 } else {
-                    "HTTP 403 (API Permission Error): Firebase AI Logic service or project permission is disabled. Review the real diagnostic log below."
+                    "HTTP 403 (App Check Failed): Firebase App Check attestation was rejected. Verify registered Debug Token (Debug) or Play Integrity & Google Play Services (Release)."
                 }
+                return if (diag.isNullOrBlank()) base else "$base\n$diag"
             }
-            val diag = describeAppCheckDiagnostic(language)
-            val base = if (language == AppLanguage.HINDI) {
-                "HTTP 403 (Permission / App Check सुरक्षा सत्यापन त्रुटि): Firebase App Check सत्यापन अस्वीकृत हुआ। कृपया Google Play Services, इंटरनेट व ऐप का नवीनतम वर्ज़न जाँचकर 'पुनः प्रयास करें' दबाएँ।"
+            return if (language == AppLanguage.HINDI) {
+                "HTTP 403 (API Permission Denied): Firebase AI Logic सेवा या प्रोजेक्ट (gen-lang-client-0821187064) की API अनुमति/कॉन्फ़िगरेशन अस्वीकृत है। कृपया एडमिन से Firebase Console में AI Logic API जाँच कराएँ।"
             } else {
-                "HTTP 403 (Permission / App Check Error): Firebase App Check attestation was rejected. Check Google Play Services, internet, and retry."
+                "HTTP 403 (API Permission Denied): Firebase AI Logic service or project API permission/configuration was denied. Admin must verify AI Logic API in Firebase Console."
             }
-            return if (diag.isNullOrBlank()) base else "$base\n$diag"
         }
 
         // 6. Request Timeout

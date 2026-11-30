@@ -772,14 +772,15 @@ fun AiAssistantScreen(
                 }
                 is AiUiState.Error -> {
                     item {
+                        val allowRetry = state.canRetry && lastSentPrompt.isNotBlank()
                         AiDiagnosticErrorCard(
                             language = language,
                             message = state.message,
                             diagnosticDetail = state.diagnosticDetail,
                             containerTag = "ai_chat_error",
-                            retryTag = if (lastSentPrompt.isNotBlank()) "ai_chat_retry_btn" else null,
+                            retryTag = if (allowRetry) "ai_chat_retry_btn" else null,
                             retryLabel = str(language, "पुनः प्रयास करें", "Retry"),
-                            onRetry = if (lastSentPrompt.isNotBlank()) {
+                            onRetry = if (allowRetry) {
                                 { sendPrompt(lastSentPrompt, isRetry = true) }
                             } else null
                         )

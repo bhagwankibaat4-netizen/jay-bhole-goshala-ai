@@ -397,10 +397,10 @@ fun describeAppCheckProviderForLog(): String {
 }
 
 /**
- * Identifies App Check / HTTP 401 / HTTP 403 attestation token errors so AI calls can attempt a
- * single throttled refresh, while strictly excluding API-disabled / billing / invalid-key errors.
+ * Identifies Google Cloud / AI Studio billing and prepayment-credit depletion errors so they are
+ * NEVER misclassified as App Check failures or retried blindly against fallback models.
  */
-fun isAppCheckTokenError(throwable: Throwable?): Boolean {
+fun isBillingOrCreditsDepletedError(throwable: Throwable?): Boolean {
     val chainText = buildString {
         var current = throwable
         while (current != null) {
@@ -412,14 +412,51 @@ fun isAppCheckTokenError(throwable: Throwable?): Boolean {
 
     if (chainText.isBlank()) return false
 
-    // Never misclassify API-disabled, billing, or invalid-API-key failures as App Check token errors
-    val isExplicitApiOrBillingError =
+    return chainText.contains("prepayment") ||
+        chainText.contains("credits are depleted") ||
+        chainText.contains("credits depleted") ||
+        chainText.contains("out of credits") ||
+        chainText.contains("insufficient credits") ||
+        chainText.contains("billing account") ||
+        chainText.contains("billing not enabled") ||
+        chainText.contains("manage your project and billing") ||
+        chainText.contains("ai.studio/projects") ||
+        chainText.contains("payment required") ||
+        chainText.contains("billing")
+}
+
+/**
+ * Identifies App Check / HTTP 401 / HTTP 403 attestation token errors so AI calls can attempt a
+ * single throttled refresh, while strictly excluding API-disabled / billing / credits-depleted /
+ * invalid-key errors.
+ */
+fun isAppCheckTokenError(throwable: Throwable?): Boolean {
+    if (isBillingOrCreditsDepletedError(throwable)) return false
+
+    val chainText = buildString {
+        var current = throwable
+        while (current != null) {
+            append(current.javaClass.simpleName).append(' ')
+            append(current.message.orEmpty()).append(' ')
+            current = current.cause
+        }
+    }.lowercase()
+
+    if (chainText.isBlank()) return false
+
+    // Never misclassify API-disabled, invalid-API-key, or user Login/FirebaseAuth failures as App Check errors
+    val isExplicitApiOrUserAuthError =
         chainText.contains("service_disabled") ||
             chainText.contains("api has not been used") ||
             chainText.contains("not enabled") ||
             chainText.contains("api_key_invalid") ||
-            chainText.contains("billing")
-    if (isExplicitApiOrBillingError && !chainText.contains("app check") && !chainText.contains("appcheck")) {
+            chainText.contains("firebaseauth") ||
+            chainText.contains("no signed-in") ||
+            chainText.contains("not signed in") ||
+            chainText.contains("id token") ||
+            chainText.contains("session expired") ||
+            chainText.contains("login required")
+    if (isExplicitApiOrUserAuthError && !chainText.contains("app check") && !chainText.contains("appcheck")) {
         return false
     }
 

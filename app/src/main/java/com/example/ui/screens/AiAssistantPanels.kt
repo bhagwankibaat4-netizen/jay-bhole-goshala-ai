@@ -226,9 +226,11 @@ internal fun WorkPlanPanel(
                         message = workPlanState.message,
                         diagnosticDetail = workPlanState.diagnosticDetail,
                         containerTag = "ai_work_plan_error",
-                        retryTag = "ai_work_plan_retry_btn",
+                        retryTag = if (workPlanState.canRetry) "ai_work_plan_retry_btn" else null,
                         retryLabel = str(language, "पुनः प्रयास करें", "Retry"),
-                        onRetry = { onGeneratePlan(selectedFocus, selectedHorizon) }
+                        onRetry = if (workPlanState.canRetry) {
+                            { onGeneratePlan(selectedFocus, selectedHorizon) }
+                        } else null
                     )
                 }
                 is AiWorkPlanUiState.Success -> {
@@ -993,14 +995,16 @@ internal fun PhotoHealthCheckCard(
                     }
                 }
                 is AiUiState.Error -> {
+                    val allowRetry = photoState.canRetry &&
+                        (selectedBitmap != null || notes.isNotBlank() || triageAnswers.hasAnyAnswer())
                     AiDiagnosticErrorCard(
                         language = language,
                         message = photoState.message,
                         diagnosticDetail = photoState.diagnosticDetail,
                         containerTag = "ai_photo_error",
-                        retryTag = if (selectedBitmap != null || notes.isNotBlank() || triageAnswers.hasAnyAnswer()) "ai_photo_retry_btn" else null,
+                        retryTag = if (allowRetry) "ai_photo_retry_btn" else null,
                         retryLabel = str(language, "पुनः जाँच करें", "Retry Analysis"),
-                        onRetry = if (selectedBitmap != null || notes.isNotBlank() || triageAnswers.hasAnyAnswer()) onAnalyze else null
+                        onRetry = if (allowRetry) onAnalyze else null
                     )
                 }
                 else -> Unit

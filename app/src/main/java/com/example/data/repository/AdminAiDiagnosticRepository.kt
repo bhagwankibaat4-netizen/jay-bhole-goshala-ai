@@ -6,6 +6,7 @@ import com.example.core.describeAppCheckDiagnostic
 import com.example.core.describeAppCheckProviderForLog
 import com.example.core.ensureAppCheckInitialized
 import com.example.core.fetchValidAppCheckToken
+import com.example.core.isBillingOrCreditsDepletedError
 import com.example.core.isValidAppCheckJwt
 import com.example.data.model.UserRole
 import com.example.data.model.UserSession
@@ -68,7 +69,8 @@ data class FirebaseAiLogicProbeOutcome(
     val httpStatus: Int,
     val model: String,
     val replyText: String,
-    val errorMessage: String = ""
+    val errorMessage: String = "",
+    val isBillingDepleted: Boolean = false
 )
 
 /**
@@ -280,20 +282,28 @@ class AdminAiDiagnosticRepository(
                 )
             } else {
                 val status = aiProbe.httpStatus
+                val isBilling = aiProbe.isBillingDepleted
+                val appCheckRejected = !isBilling && (status == 401 || status == 403)
                 AdminAiDiagnosticResult(
                     testPassed = false,
                     geminiWorking = false,
                     httpStatus = status,
-                    errorCodeCategory = if (status > 0) "HTTP_$status" else "NETWORK_ERROR",
-                    rootCause = rootCauseForStatus(status),
-                    verdict = if (language == AppLanguage.HINDI) {
+                    errorCodeCategory = if (isBilling) "BILLING_CREDITS_DEPLETED" else if (status > 0) "HTTP_$status" else "NETWORK_ERROR",
+                    rootCause = if (isBilling) "BILLING_PREPAYMENT_CREDITS_DEPLETED" else rootCauseForStatus(status),
+                    verdict = if (isBilling) {
+                        if (language == AppLanguage.HINDI) {
+                            "असफल: Google AI Studio के प्रीपेमेंट क्रेडिट समाप्त हो गए हैं (App Check सही है)।"
+                        } else {
+                            "FAIL: Google AI Studio prepayment credits are depleted (App Check passed)."
+                        }
+                    } else if (language == AppLanguage.HINDI) {
                         "असफल: Firebase AI Logic से कार्यशील उत्तर नहीं मिला (${if (status > 0) "HTTP $status" else "Network Error"})।"
                     } else {
                         "FAIL: Firebase AI Logic did not return a working response (${if (status > 0) "HTTP $status" else "Network Error"})."
                     },
-                    errorDetails = buildErrorDetails(status, cleanErr, language),
-                    appCheckValid = status != 401 && status != 403,
-                    appCheckStatus = if (status == 401 || status == 403) "REJECTED_BY_BACKEND" else "ISSUED",
+                    errorDetails = buildErrorDetails(status, cleanErr, language, isBilling),
+                    appCheckValid = !appCheckRejected,
+                    appCheckStatus = if (isBilling) "VERIFIED" else if (appCheckRejected) "REJECTED_BY_BACKEND" else "ISSUED",
                     model = aiProbe.model,
                     latencyMs = aiLatencyMs,
                     replyPreview = "",
@@ -483,8 +493,9 @@ class AdminAiDiagnosticRepository(
                 } catch (e: Exception) {
                     val outcome = classifyFirebaseAiException(e, modelName)
                     lastFailure = outcome
-                    // Only try fallback model on 404/429/5xx, never hide 401/403 App Check issues
-                    val canFallback = index == 0 && (outcome.httpStatus == 404 || outcome.httpStatus == 429 || outcome.httpStatus >= 500)
+                    // Only try fallback model on 404/429/5xx, never on billing-depleted or 401/403 App Check issues
+                    val canFallback = index == 0 && !outcome.isBillingDepleted &&
+                        (outcome.httpStatus == 404 || outcome.httpStatus == 429 || outcome.httpStatus >= 500)
                     if (!canFallback) {
                         return outcome
                     }
@@ -513,7 +524,9 @@ class AdminAiDiagnosticRepository(
                 }
             }
             val lower = combined.lowercase()
+            val billingDepleted = isBillingOrCreditsDepletedError(e)
             val status = when {
+                billingDepleted -> 403
                 lower.contains("unable to resolve host") ||
                     lower.contains("unknownhost") ||
                     lower.contains("connectexception") ||
@@ -532,7 +545,8 @@ class AdminAiDiagnosticRepository(
                 httpStatus = status,
                 model = modelName,
                 replyText = "",
-                errorMessage = redactSensitiveText(combined).take(320)
+                errorMessage = redactSensitiveText(combined).take(320),
+                isBillingDepleted = billingDepleted
             )
         }
 
@@ -546,7 +560,20 @@ class AdminAiDiagnosticRepository(
             else -> "HTTP_$status"
         }
 
-        private fun buildErrorDetails(status: Int, safeErr: String, language: AppLanguage): String {
+        private fun buildErrorDetails(
+            status: Int,
+            safeErr: String,
+            language: AppLanguage,
+            isBillingDepleted: Boolean = false
+        ): String {
+            if (isBillingDepleted) {
+                val base = if (language == AppLanguage.HINDI) {
+                    "Billing / Prepayment Credits समाप्त: प्रोजेक्ट (gen-lang-client-0821187064) के Google AI Studio प्रीपेमेंट क्रेडिट समाप्त हो गए हैं। App Check वैध है — कृपया https://ai.studio/projects पर जाकर Billing व क्रेडिट जोड़ें।"
+                } else {
+                    "Billing / Prepayment Credits Depleted: Prepayment credits for project (gen-lang-client-0821187064) are exhausted. App Check is valid — please add credits/billing at https://ai.studio/projects."
+                }
+                return if (safeErr.isBlank()) base else "$base\n$safeErr"
+            }
             val base = when (status) {
                 0 -> if (language == AppLanguage.HINDI) {
                     "Network / Timeout Error: इंटरनेट कनेक्शन या टाइमआउट समस्या।"

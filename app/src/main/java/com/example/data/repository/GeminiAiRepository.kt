@@ -12,6 +12,7 @@ import com.example.core.VetTriageAssessment
 import com.example.core.VetTriageEngine
 import com.example.core.ensureAppCheckInitialized
 import com.example.core.isAppCheckTokenError
+import com.example.core.isBillingOrCreditsDepletedError
 import com.example.core.isRateLimitMessage
 import com.example.core.refreshAppCheckToken
 import com.example.data.model.*
@@ -279,6 +280,7 @@ class GeminiAiRepository {
     }
 
     internal fun isModelFallbackEligible(e: Throwable): Boolean {
+        if (isBillingOrCreditsDepletedError(e)) return false
         val msg = collectErrorChainLower(e)
         return msg.contains("404") ||
             msg.contains("not found") ||

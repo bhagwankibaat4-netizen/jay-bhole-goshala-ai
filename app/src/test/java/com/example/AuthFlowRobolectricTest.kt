@@ -434,4 +434,12 @@ class AuthFlowRobolectricTest {
         assertEquals(Routes.ADMIN_DASHBOARD, controller.currentRoute)
         composeRule.onNodeWithTag("dash_admin").assertIsDisplayed()
     }
+
+    @Test
+    fun `8 resolveDefaultWebClientId resolves Google Sign-In web client ID safely from google-services resources`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val clientId = com.example.ui.auth.resolveDefaultWebClientId(context)
+        assertNotNull("default_web_client_id must resolve from app/google-services.json", clientId)
+        assertTrue(clientId!!.endsWith(".apps.googleusercontent.com"))
+    }
 }

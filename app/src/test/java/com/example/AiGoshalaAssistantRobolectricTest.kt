@@ -1360,6 +1360,111 @@ class AiGoshalaAssistantRobolectricTest {
         composeRule.onNodeWithTag("ai_vet_sources_unavailable_card").assertExists()
         composeRule.onNodeWithTag("ai_vet_sources_card").assertDoesNotExist()
     }
+
+    @Test
+    fun `Prepayment credits depleted error is isolated from App Check, shows distinct Hindi billing message, disables futile Retry, and preserves existing chat history`() {
+        val billingError = IllegalStateException(
+            "ServerException: Your prepayment credits are depleted. Please go to AI Studio at https://ai.studio/projects to manage your project and billing."
+        )
+        val repo = GeminiAiRepository()
+        val vm = AiViewModel()
+
+        // 1. Strict error separation: Billing error is NOT App Check and NOT model-fallback eligible
+        assertTrue(isBillingOrCreditsDepletedError(billingError))
+        assertFalse(isAppCheckTokenError(billingError))
+        assertFalse(repo.isModelFallbackEligible(billingError))
+
+        // 2. Smart retry gating: Billing & API-disabled are non-retryable; Network & App Check remain retryable
+        assertFalse(vm.isRetryableAiError(billingError))
+        assertFalse(vm.isRetryableAiError(IllegalStateException("HTTP 403 SERVICE_DISABLED: API has not been used")))
+        assertTrue(vm.isRetryableAiError(java.net.UnknownHostException("Unable to resolve host")))
+        assertTrue(vm.isRetryableAiError(IllegalStateException("HTTP 401 Firebase App Check token is invalid.")))
+
+        // 3. Distinct Hindi messages for all 5 categories: Billing, API Permission, App Check, Network, Authentication (Login)
+        val billingMsgHi = vm.formatAiErrorMessage(billingError, AppLanguage.HINDI)
+        assertTrue(billingMsgHi.contains("Billing / Prepayment Credits समाप्त"))
+        assertTrue(billingMsgHi.contains("gen-lang-client-0821187064"))
+        assertTrue(billingMsgHi.contains("https://ai.studio/projects"))
+        assertFalse(billingMsgHi.contains("API Permission"))
+
+        val authLoginErr = IllegalStateException("FirebaseAuthException: User session expired, please sign in again.")
+        assertFalse(isAppCheckTokenError(authLoginErr))
+        val authLoginMsgHi = vm.formatAiErrorMessage(authLoginErr, AppLanguage.HINDI)
+        assertTrue(authLoginMsgHi.contains("Authentication Failed"))
+        assertTrue(authLoginMsgHi.contains("लॉगिन समस्या"))
+        assertFalse(authLoginMsgHi.contains("App Check"))
+
+        val apiPerm403MsgHi = vm.formatAiErrorMessage(
+            IllegalStateException("HTTP 403 PERMISSION_DENIED: Project API permission denied"),
+            AppLanguage.HINDI
+        )
+        assertTrue(apiPerm403MsgHi.contains("API Permission Denied"))
+        assertFalse(apiPerm403MsgHi.contains("App Check असफल"))
+
+        // 4. Admin diagnostic classifier detects prepayment credits depletion accurately
+        val probeOutcome = com.example.data.repository.AdminAiDiagnosticRepository.classifyFirebaseAiException(billingError)
+        assertTrue(probeOutcome.isBillingDepleted)
+        assertEquals(403, probeOutcome.httpStatus)
+
+        // 5. UI renders billing error without futile Retry button and preserves prior chat messages
+        var attemptCount = 0
+        GeminiAiRepository.testStreamHandler = { _, _, _ ->
+            attemptCount++
+            if (attemptCount == 1) {
+                listOf("गायों के लिए स्वच्छ पानी और हरा चारा नियमित रूप से दें।")
+            } else {
+                throw billingError
+            }
+        }
+
+        composeRule.setContent {
+            GosalaTheme {
+                AiAssistantScreen(
+                    language = AppLanguage.HINDI,
+                    session = adminSession,
+                    summary = PublicSummary(totalCattle = 1, healthyCattle = 1),
+                    cattle = listOf(sampleCow),
+                    health = sampleHealthRecords,
+                    feedLogs = emptyList(),
+                    finance = emptyList(),
+                    farmers = emptyList(),
+                    farmerTx = emptyList(),
+                    compost = emptyList(),
+                    donations = emptyList(),
+                    products = emptyList(),
+                    aiViewModel = vm,
+                    initialMode = AiMode.MANAGEMENT,
+                    onSaveCattleDraft = {},
+                    onSaveFeedDraft = {},
+                    onSaveExpenseDraft = {},
+                    onSaveHealthDraft = {},
+                    onNavigateToCattleSearch = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // First prompt succeeds and enters chat history
+        composeRule.onNodeWithTag("ai_prompt_input").performTextInput("चारा कैसे दें?")
+        composeRule.onNodeWithTag("ai_send_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, vm.messages.value.size)
+
+        // Second prompt hits Prepayment Credits Depleted -> Error card shown, Retry button hidden, prior history safe
+        composeRule.onNodeWithTag("ai_prompt_input").performTextInput("आज का प्लान बताएं")
+        composeRule.onNodeWithTag("ai_send_button").performClick()
+        composeRule.waitForIdle()
+
+        val errState = vm.uiState.value as AiUiState.Error
+        assertFalse(errState.canRetry)
+        assertTrue(errState.message.contains("Billing / Prepayment Credits समाप्त"))
+        assertEquals(3, vm.messages.value.size)
+        assertTrue(vm.messages.value[1].text.contains("स्वच्छ पानी"))
+
+        composeRule.onNodeWithTag("ai_content_list").performScrollToNode(hasTestTag("ai_chat_error"))
+        composeRule.onNodeWithTag("ai_chat_error").assertIsDisplayed()
+        composeRule.onNodeWithTag("ai_chat_retry_btn").assertDoesNotExist()
+    }
 }
 
 
