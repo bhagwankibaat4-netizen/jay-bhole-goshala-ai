@@ -2,8 +2,21 @@
 
 /**
  * Firebase Functions entry point for Jay Bhole Gosala Samiti.
- * Exports the secure Admin-only `testGeminiConnection` diagnostic function.
+ * Exports the secure Admin-only `testGeminiConnection` diagnostic function
+ * and Online Donation / Payment Verification Cloud Functions.
  */
 const { testGeminiConnection } = require('./firebase-diagnostics.js');
+const {
+  createDonationOrder,
+  verifyDonationPayment,
+  razorpayWebhook,
+  submitUpiOrManualDonation,
+  reconcileOrRefundDonation
+} = require('./donations-payments.js');
 
 exports.testGeminiConnection = testGeminiConnection;
+exports.createDonationOrder = createDonationOrder;
+exports.verifyDonationPayment = verifyDonationPayment;
+exports.razorpayWebhook = razorpayWebhook;
+exports.submitUpiOrManualDonation = submitUpiOrManualDonation;
+exports.reconcileOrRefundDonation = reconcileOrRefundDonation;

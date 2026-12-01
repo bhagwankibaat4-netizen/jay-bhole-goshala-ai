@@ -26,6 +26,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -1530,7 +1531,41 @@ class GosalaRepository(
         }
     }
 
-    // --- DONATIONS & COW SPONSORSHIP ---
+    // --- PAYMENT CONFIGURATION & DONATIONS ---
+    fun observePublicPaymentConfig(): Flow<PublicPaymentConfig> =
+        db.collection("payment_config").document("public")
+            .snapshots()
+            .map { snap ->
+                snap.toObject(PublicPaymentConfig::class.java, ServerTimestampBehavior.ESTIMATE)
+                    ?: PublicPaymentConfig()
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                Log.w(TAG, "payment_config/public unavailable yet (${err.message}); using defaults")
+                emit(PublicPaymentConfig())
+            }
+            .flowOn(Dispatchers.Default)
+
+    suspend fun savePublicPaymentConfig(session: UserSession, config: PublicPaymentConfig): Result<Unit> {
+        if (session.role != UserRole.ADMIN) {
+            return Result.failure(SecurityException("भुगतान सेटिंग्स केवल Admin बदल सकते हैं।"))
+        }
+        val cleanVpa = config.upiVpa.trim()
+        if (cleanVpa.isNotBlank() && !cleanVpa.contains("@")) {
+            return Result.failure(IllegalArgumentException("मान्य UPI ID (उदा. goshala@upi) दर्ज करें।"))
+        }
+        return safeWrite("payment_config/public", OperationType.UPDATE) {
+            db.collection("payment_config").document("public").set(config.toSaveMap()).await()
+            logAudit(
+                session = session,
+                action = "UPDATE",
+                module = "donations",
+                entityId = "payment_config_public",
+                summary = "Updated UPI/Razorpay config (upiSet=${cleanVpa.isNotBlank()}, razorpay=${config.razorpayEnabled})"
+            )
+        }
+    }
+
     fun observeDonations(session: UserSession): Flow<List<Donation>> {
         val query = when {
             session.role == UserRole.ADMIN || session.hasPermission(AppModule.DONATIONS, CrudAction.VIEW) ->
@@ -1541,6 +1576,7 @@ class GosalaRepository(
         }
         return query.snapshots().map { snap ->
             snap.toObjects(Donation::class.java, ServerTimestampBehavior.ESTIMATE)
+                .filter { !it.archived }
                 .sortedByDescending { it.createdAt?.seconds ?: 0L }
         }.flowOn(Dispatchers.Default)
     }
@@ -1550,43 +1586,213 @@ class GosalaRepository(
             return Result.failure(SecurityException("दान प्रविष्टि जोड़ने की अनुमति नहीं है।"))
         }
         val uid = requireUid()
-        val docRef = db.collection("donations").document()
-        val receipt = "JBGS-RCPT-${System.currentTimeMillis().toString().takeLast(6)}"
-        // CRITICAL SECURITY & PAYMENT INTEGRITY: Never mark an unverified payment as successful!
+        if (!donation.amountInr.isFinite() || donation.amountInr < 1.0) {
+            return Result.failure(IllegalArgumentException("मान्य दान राशि (कम से कम ₹1) दर्ज करें।"))
+        }
+        val cleanKey = donation.idempotencyKey.trim()
+            .replace(Regex("[^A-Za-z0-9_-]"), "")
+            .take(64)
+        val docRef = if (cleanKey.isNotBlank()) {
+            db.collection("donations").document("don_$cleanKey")
+        } else {
+            db.collection("donations").document()
+        }
+
+        val receipt = donation.receiptNumber.ifBlank {
+            "JBGS-RCPT-${System.currentTimeMillis().toString().takeLast(6)}"
+        }
+        // CRITICAL SECURITY & PAYMENT INTEGRITY: Never mark an unverified/Static-UPI payment as successful!
         val safeStatus = "PENDING_VERIFICATION"
+        val safeMode = donation.paymentMode.trim().uppercase()
+            .takeIf { it in Donation.ALL_PAYMENT_MODES } ?: "UPI"
+        val safeDonorName = if (donation.anonymous) {
+            "गुप्त दाता / Anonymous Donor"
+        } else {
+            donation.donorName.trim().take(100)
+        }
+        if (safeDonorName.isBlank()) {
+            return Result.failure(IllegalArgumentException("दानदाता का नाम दर्ज करें या गुप्त दान चुनें।"))
+        }
+        val today = QrAndExportUtils.todayIso()
+        val finalRef = donation.paymentProviderRef.trim().ifBlank {
+            if (safeMode == "CASH") "CASH_PENDING" else "UPI_PENDING_UTR"
+        }.take(120)
+
         return safeWrite(docRef.path, OperationType.CREATE) {
-            docRef.set(
-                donation.copy(
-                    donorUid = uid,
-                    paymentProviderRef = donation.paymentProviderRef.ifBlank { "UPI_OR_CASH_PENDING" },
-                    paymentStatus = safeStatus,
-                    receiptNumber = receipt,
-                    dateStr = QrAndExportUtils.todayIso(),
-                    recordedBy = uid
-                ).toCreateMap()
-            ).await()
+            if (cleanKey.isNotBlank()) {
+                val existingSnap = docRef.get().await()
+                if (existingSnap.exists()) {
+                    throw IllegalStateException("यह दान अनुरोध पहले ही दर्ज हो चुका है (Duplicate prevented)।")
+                }
+            }
+            val payload = donation.copy(
+                donorUid = uid,
+                donorName = safeDonorName,
+                donorPhone = donation.donorPhone.trim().take(20),
+                donorEmail = donation.donorEmail.trim().take(120),
+                donorCity = if (donation.anonymous) "" else donation.donorCity.trim().take(100),
+                purpose = donation.purpose.trim().ifBlank { "GAU_SEVA" }.take(60),
+                amountInr = donation.amountInr.coerceIn(1.0, 100_000_000.0),
+                paymentMode = safeMode,
+                paymentProviderRef = finalRef,
+                paymentStatus = safeStatus,
+                transactionStatus = "PENDING",
+                reconciliationStatus = "PENDING",
+                idempotencyKey = cleanKey,
+                receiptNumber = receipt,
+                dateStr = today,
+                recordedBy = uid
+            )
+            docRef.set(payload.toCreateMap()).await()
+
+            // Audit/tx mirror matching firestore.rules `isValidPaymentTransaction`
+            runCatching {
+                db.collection("payment_transactions").document("tx_${docRef.id}").set(
+                    buildPaymentTransactionMirrorMap(
+                        payerUid = uid,
+                        donationId = docRef.id,
+                        amountInr = payload.amountInr,
+                        paymentMode = safeMode,
+                        status = "PENDING",
+                        idempotencyKey = cleanKey,
+                        orderId = donation.orderId,
+                        paymentId = donation.paymentId,
+                        paymentProviderRef = finalRef
+                    )
+                ).await()
+            }
+
             createNotificationInternal(
                 targetRole = "ADMIN",
                 category = "DONATION",
-                title = "नया दान सत्यापन हेतु: ₹${donation.amountInr.toInt()}",
-                message = "दाता: ${donation.donorName} | रसीद: $receipt"
+                title = "नया दान सत्यापन हेतु: ₹${payload.amountInr.toInt()}",
+                message = "दाता: $safeDonorName | माध्यम: $safeMode | रसीद: $receipt"
             )
-            logAudit(session, "CREATE", "donations", docRef.id, "Donation ₹${donation.amountInr} ($safeStatus)")
+            logAudit(session, "CREATE", "donations", docRef.id, "Donation ₹${payload.amountInr} ($safeMode / $safeStatus)")
         }
     }
 
-    suspend fun verifyDonation(session: UserSession, donationId: String, newStatus: String): Result<Unit> {
+    suspend fun verifyDonation(
+        session: UserSession,
+        donationId: String,
+        newStatus: String,
+        reason: String = ""
+    ): Result<Unit> {
         if (!session.canEdit(AppModule.DONATIONS)) {
             return Result.failure(SecurityException("दान सत्यापित/संपादित करने की अनुमति नहीं है।"))
         }
+        val safeStatus = newStatus.trim().uppercase().takeIf { it in Donation.ALL_STATUSES }
+            ?: return Result.failure(IllegalArgumentException("अमान्य भुगतान स्थिति: $newStatus"))
+        val reconStatus = when (safeStatus) {
+            "VERIFIED_SUCCESS" -> "ADMIN_VERIFIED"
+            "FAILED" -> "FAILED"
+            "REFUNDED" -> "REFUNDED"
+            else -> "PENDING"
+        }
+        val txStatus = when (safeStatus) {
+            "VERIFIED_SUCCESS" -> "SUCCESS"
+            "FAILED" -> "FAILED"
+            "REFUNDED" -> "REFUNDED"
+            else -> "PENDING"
+        }
+
         return safeWrite("donations/$donationId", OperationType.UPDATE) {
-            db.collection("donations").document(donationId).update(
+            val docRef = db.collection("donations").document(donationId)
+            val updates = mutableMapOf<String, Any>(
+                "paymentStatus" to safeStatus,
+                "transactionStatus" to txStatus,
+                "reconciliationStatus" to reconStatus,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (safeStatus == "FAILED" && reason.isNotBlank()) {
+                updates["failureReason"] = reason.trim().take(240)
+            }
+            docRef.update(updates).await()
+
+            runCatching {
+                val txUpdates = mutableMapOf<String, Any>(
+                    "status" to txStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (safeStatus == "FAILED" && reason.isNotBlank()) {
+                    txUpdates["failureReason"] = reason.trim().take(240)
+                }
+                db.collection("payment_transactions").document("tx_$donationId")
+                    .update(txUpdates)
+                    .await()
+            }
+
+            if (safeStatus == "VERIFIED_SUCCESS") {
+                runCatching {
+                    val snap = docRef.get().await()
+                    val don = snap.toObject(Donation::class.java)
+                    if (don != null) {
+                        db.collection("donation_receipts").document(donationId).set(
+                            buildDonationReceiptMirrorMap(
+                                donationId = donationId,
+                                donation = don,
+                                verifiedByUid = session.uid
+                            )
+                        ).await()
+                    }
+                }
+            }
+
+            logAudit(session, "UPDATE", "donations", donationId, "Donation status -> $safeStatus ${reason.take(80)}".trim())
+        }
+    }
+
+    suspend fun refundDonation(
+        session: UserSession,
+        donation: Donation,
+        refundRef: String,
+        reason: String
+    ): Result<Unit> {
+        if (session.role != UserRole.ADMIN) {
+            return Result.failure(SecurityException("रिफंड केवल Admin द्वारा दर्ज किया जा सकता है।"))
+        }
+        if (donation.id.isBlank()) {
+            return Result.failure(IllegalArgumentException("अमान्य दान आईडी।"))
+        }
+        if (refundRef.trim().isBlank() && reason.trim().isBlank()) {
+            return Result.failure(IllegalArgumentException("कृपया रिफंड संदर्भ या कारण दर्ज करें।"))
+        }
+        return safeWrite("donations/${donation.id}", OperationType.UPDATE) {
+            val safeRefundRef = refundRef.trim().take(120)
+            val safeReason = reason.trim().take(240)
+            db.collection("donations").document(donation.id).update(
                 mapOf(
-                    "paymentStatus" to newStatus,
+                    "paymentStatus" to "REFUNDED",
+                    "transactionStatus" to "REFUNDED",
+                    "reconciliationStatus" to "REFUNDED",
+                    "refundStatus" to "REFUNDED",
+                    "refundRef" to safeRefundRef,
+                    "refundReason" to safeReason,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-            logAudit(session, "UPDATE", "donations", donationId, "Donation status -> $newStatus")
+            runCatching {
+                val txUpdates = mutableMapOf<String, Any>(
+                    "status" to "REFUNDED",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (safeRefundRef.isNotBlank()) {
+                    txUpdates["refundRef"] = safeRefundRef
+                }
+                if (safeReason.isNotBlank()) {
+                    txUpdates["failureReason"] = safeReason
+                }
+                db.collection("payment_transactions").document("tx_${donation.id}")
+                    .update(txUpdates)
+                    .await()
+            }
+            logAudit(
+                session = session,
+                action = "UPDATE",
+                module = "donations",
+                entityId = donation.id,
+                summary = "Refunded ₹${donation.amountInr.toInt()} ref=${refundRef.trim()} reason=${reason.trim()}"
+            )
         }
     }
 
@@ -1603,9 +1809,12 @@ class GosalaRepository(
                 mapOf(
                     "donorName" to donation.donorName.trim().take(100),
                     "donorPhone" to donation.donorPhone.trim().take(20),
+                    "donorEmail" to donation.donorEmail.trim().take(120),
                     "donorCity" to donation.donorCity.trim().take(100),
+                    "anonymous" to donation.anonymous,
                     "purpose" to donation.purpose.trim().ifBlank { "GAU_SEVA" }.take(100),
                     "amountInr" to donation.amountInr.coerceIn(1.0, 100000000.0),
+                    "paymentMode" to donation.paymentMode.trim().ifBlank { "UPI" }.take(30),
                     "paymentProviderRef" to donation.paymentProviderRef.trim().ifBlank { "MANUAL_PENDING" }.take(120),
                     "paymentStatus" to donation.paymentStatus,
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -1623,8 +1832,21 @@ class GosalaRepository(
             return Result.failure(IllegalArgumentException("अमान्य दान आईडी।"))
         }
         return safeWrite("donations/$donationId", OperationType.DELETE) {
+            // MANDATORY AUDIT INTEGRITY: Never delete a donation record unless its Audit Log entry succeeds first!
+            val auditRef = db.collection("auditLogs").document()
+            auditRef.set(
+                mapOf(
+                    "actorUid" to session.uid,
+                    "actorName" to session.displayName.take(100),
+                    "actorRole" to session.role.name,
+                    "action" to "DELETE",
+                    "module" to "donations",
+                    "entityId" to donationId,
+                    "summary" to "Deleted donation record $donationId",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
             db.collection("donations").document(donationId).delete().await()
-            logAudit(session, "DELETE", "donations", donationId, "Deleted donation")
         }
     }
 
@@ -2450,6 +2672,81 @@ class GosalaRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, operationType, path)
             Result.failure(e)
+        }
+    }
+
+    companion object {
+        private val VALID_PAYMENT_MODES = setOf("UPI", "RAZORPAY", "CASH", "ONLINE")
+        private val VALID_TX_STATUSES = setOf("PENDING", "CREATED", "SUCCESS", "FAILED", "REFUNDED")
+
+        fun buildPaymentTransactionMirrorMap(
+            payerUid: String,
+            donationId: String,
+            amountInr: Double,
+            paymentMode: String,
+            status: String = "PENDING",
+            idempotencyKey: String = "",
+            orderId: String = "",
+            paymentId: String = "",
+            paymentProviderRef: String = "",
+            createdAt: Any = FieldValue.serverTimestamp(),
+            updatedAt: Any = FieldValue.serverTimestamp()
+        ): Map<String, Any> {
+            val safeMode = paymentMode.trim().uppercase().takeIf { it in VALID_PAYMENT_MODES } ?: "UPI"
+            val safeStatus = status.trim().uppercase().takeIf { it in VALID_TX_STATUSES } ?: "PENDING"
+            val safeAmount = amountInr.coerceIn(1.0, 100_000_000.0)
+            return buildMap {
+                put("payerUid", payerUid.trim().take(128))
+                put("entityType", "DONATION")
+                put("entityId", donationId.trim().take(128))
+                put("amountInr", safeAmount)
+                put("amountPaise", (safeAmount * 100.0).toLong())
+                put("currency", "INR")
+                put("paymentMode", safeMode)
+                put("status", safeStatus)
+                if (idempotencyKey.isNotBlank()) put("idempotencyKey", idempotencyKey.trim().take(120))
+                if (orderId.isNotBlank()) put("orderId", orderId.trim().take(120))
+                if (paymentId.isNotBlank()) put("paymentId", paymentId.trim().take(120))
+                if (paymentProviderRef.isNotBlank()) put("paymentProviderRef", paymentProviderRef.trim().take(120))
+                put("createdAt", createdAt)
+                put("updatedAt", updatedAt)
+            }
+        }
+
+        fun buildDonationReceiptMirrorMap(
+            donationId: String,
+            donation: Donation,
+            verifiedByUid: String,
+            issuedAt: Any = FieldValue.serverTimestamp()
+        ): Map<String, Any> {
+            val safeDonationId = donationId.trim().take(128)
+            val safeDonorUid = donation.donorUid.trim().ifBlank { verifiedByUid.trim() }.take(128)
+            val safeReceiptNumber = donation.receiptNumber.trim()
+                .let { raw -> if (raw.length >= 3) raw else "JBGS-RCPT-${safeDonationId.take(12).ifBlank { "001" }}" }
+                .take(60)
+            val safeDonorName = donation.displayDonorName(isHindi = true).trim().ifBlank { "गौसेवक" }.take(100)
+            val safeActualName = if (donation.anonymous) "" else donation.donorName.trim().take(100)
+            val safeMode = donation.paymentMode.trim().uppercase().takeIf { it in VALID_PAYMENT_MODES } ?: "UPI"
+            val safeDateStr = donation.dateStr.trim().let { raw ->
+                if (raw.length >= 4) raw else QrAndExportUtils.todayIso()
+            }.take(30)
+            val safePaymentId = donation.paymentId.ifBlank { donation.paymentProviderRef }.trim().take(120)
+            return buildMap {
+                put("receiptNumber", safeReceiptNumber)
+                put("donationId", safeDonationId)
+                put("donorUid", safeDonorUid)
+                put("donorName", safeDonorName)
+                if (safeActualName.isNotBlank()) put("actualDonorName", safeActualName)
+                put("anonymous", donation.anonymous)
+                put("amountInr", donation.amountInr.coerceIn(1.0, 100_000_000.0))
+                put("purpose", donation.purpose.trim().ifBlank { "GAU_SEVA" }.take(100))
+                put("paymentMode", safeMode)
+                if (safePaymentId.isNotBlank()) put("paymentId", safePaymentId)
+                if (donation.orderId.isNotBlank()) put("orderId", donation.orderId.trim().take(120))
+                put("dateStr", safeDateStr)
+                if (verifiedByUid.isNotBlank()) put("verifiedBy", verifiedByUid.trim().take(128))
+                put("issuedAt", issuedAt)
+            }
         }
     }
 }

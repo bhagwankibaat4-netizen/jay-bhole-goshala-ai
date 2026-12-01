@@ -400,16 +400,77 @@ service cloud.firestore {
       return data.donorUid is string && data.donorUid.size() >= 1 && data.donorUid.size() <= 128 &&
              data.donorName is string && data.donorName.size() >= 1 && data.donorName.size() <= 100 &&
              data.donorPhone is string && data.donorPhone.size() <= 20 &&
+             isOptString(data, 'donorEmail', 120) &&
              isOptString(data, 'donorCity', 100) &&
+             (!('anonymous' in data) || data.anonymous is bool) &&
              data.purpose is string && data.purpose.size() >= 1 && data.purpose.size() <= 100 &&
              (data.amountInr is int || data.amountInr is float) && data.amountInr > 0 && data.amountInr <= 100000000 &&
+             (!('paymentMode' in data) || data.paymentMode in ['UPI', 'RAZORPAY', 'CASH', 'ONLINE']) &&
              data.paymentProviderRef is string && data.paymentProviderRef.size() >= 1 && data.paymentProviderRef.size() <= 120 &&
-             data.paymentStatus in ['PENDING_VERIFICATION', 'VERIFIED_SUCCESS', 'FAILED'] &&
+             data.paymentStatus in ['PENDING_VERIFICATION', 'VERIFIED_SUCCESS', 'FAILED', 'REFUNDED'] &&
+             isOptString(data, 'idempotencyKey', 120) &&
+             isOptString(data, 'orderId', 120) &&
+             isOptString(data, 'paymentId', 120) &&
+             isOptString(data, 'transactionStatus', 40) &&
+             isOptString(data, 'reconciliationStatus', 40) &&
+             isOptString(data, 'refundStatus', 40) &&
+             isOptString(data, 'refundRef', 120) &&
+             isOptString(data, 'refundReason', 300) &&
+             isOptString(data, 'failureReason', 300) &&
+             (!('archived' in data) || data.archived is bool) &&
              data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 60 &&
              data.dateStr is string && data.dateStr.size() >= 4 && data.dateStr.size() <= 30 &&
              data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPaymentConfig(data) {
+      return data.keys().hasOnly([
+               'upiVpa', 'upiPayeeName', 'razorpayEnabled',
+               'razorpayKeyId', 'functionsBaseUrl', 'updatedBy', 'updatedAt'
+             ]) &&
+             isOptString(data, 'upiVpa', 120) &&
+             isOptString(data, 'upiPayeeName', 120) &&
+             (!('razorpayEnabled' in data) || data.razorpayEnabled is bool) &&
+             isOptString(data, 'razorpayKeyId', 120) &&
+             isOptString(data, 'functionsBaseUrl', 300) &&
+             isOptString(data, 'updatedBy', 128) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPaymentTransaction(data) {
+      return data.payerUid is string && data.payerUid.size() >= 1 && data.payerUid.size() <= 128 &&
+             data.entityType in ['DONATION', 'SPONSORSHIP', 'PRODUCT_ORDER'] &&
+             data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+             (data.amountInr is int || data.amountInr is float) && data.amountInr > 0 && data.amountInr <= 100000000 &&
+             data.paymentMode in ['UPI', 'RAZORPAY', 'CASH', 'ONLINE'] &&
+             data.status in ['PENDING', 'CREATED', 'SUCCESS', 'FAILED', 'REFUNDED'] &&
+             isOptString(data, 'idempotencyKey', 120) &&
+             isOptString(data, 'orderId', 120) &&
+             isOptString(data, 'paymentId', 120) &&
+             isOptString(data, 'paymentProviderRef', 120) &&
+             isOptString(data, 'refundRef', 120) &&
+             isOptString(data, 'failureReason', 300) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDonationReceipt(data) {
+      return data.receiptNumber is string && data.receiptNumber.size() >= 3 && data.receiptNumber.size() <= 60 &&
+             data.donationId is string && data.donationId.size() >= 1 && data.donationId.size() <= 128 &&
+             data.donorUid is string && data.donorUid.size() >= 1 && data.donorUid.size() <= 128 &&
+             data.donorName is string && data.donorName.size() >= 1 && data.donorName.size() <= 100 &&
+             isOptString(data, 'actualDonorName', 100) &&
+             (!('anonymous' in data) || data.anonymous is bool) &&
+             (data.amountInr is int || data.amountInr is float) && data.amountInr > 0 && data.amountInr <= 100000000 &&
+             data.purpose is string && data.purpose.size() >= 1 && data.purpose.size() <= 100 &&
+             data.paymentMode in ['UPI', 'RAZORPAY', 'CASH', 'ONLINE'] &&
+             isOptString(data, 'paymentId', 120) &&
+             isOptString(data, 'orderId', 120) &&
+             data.dateStr is string && data.dateStr.size() >= 4 && data.dateStr.size() <= 30 &&
+             isOptString(data, 'verifiedBy', 128) &&
+             isValidTimestamp(data.issuedAt);
     }
 
     function isValidSponsorship(data) {
@@ -1036,6 +1097,63 @@ service cloud.firestore {
                          )
                        );
       allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    match /payment_config/{docId} {
+      allow get: if docId == 'public';
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && docId == 'public' && isValidPaymentConfig(incoming());
+      allow delete: if false;
+    }
+
+    match /payment_transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (
+        isAdmin() ||
+        hasStaffPermission('donations', 'VIEW') ||
+        (!hasStaffDoc() && existing().payerUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        hasStaffPermission('donations', 'VIEW') ||
+        (!hasStaffDoc() && resource.data.payerUid == request.auth.uid)
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(txId) &&
+                       isValidPaymentTransaction(incoming()) &&
+                       (
+                         isAdmin() ||
+                         hasStaffPermission('donations', 'ADD') ||
+                         (
+                           !hasStaffDoc() &&
+                           incoming().payerUid == request.auth.uid &&
+                           incoming().status in ['PENDING', 'CREATED']
+                         )
+                       );
+      allow update: if isSignedIn() &&
+                       isValidId(txId) &&
+                       isValidPaymentTransaction(incoming()) &&
+                       incoming().payerUid == existing().payerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isAdmin() || hasStaffPermission('donations', 'EDIT'));
+      allow delete: if false;
+    }
+
+    match /donation_receipts/{receiptId} {
+      allow get: if isSignedIn() && isValidId(receiptId) && (
+        isAdmin() ||
+        hasStaffPermission('donations', 'VIEW') ||
+        (!hasStaffDoc() && existing().donorUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        hasStaffPermission('donations', 'VIEW') ||
+        (!hasStaffDoc() && resource.data.donorUid == request.auth.uid)
+      );
+      allow create, update: if isSignedIn() &&
+                               isValidId(receiptId) &&
+                               isValidDonationReceipt(incoming()) &&
+                               (isAdmin() || hasStaffPermission('donations', 'EDIT'));
+      allow delete: if false;
     }
 
     match /auditLogs/{logId} {

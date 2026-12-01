@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#124B32" />
   <meta name="firebase-appcheck-mode" content="recaptcha-enterprise" />
+  <meta name="firebase-recaptcha-site-key" content="6LcK2iYuAAAAAAvucn50WwTpEaKaYhSgHu7igmGu" />
   <title>जय भोले गौशाला समिति | आधिकारिक डिजिटल पोर्टल</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -20,6 +21,9 @@
         <span id="toolbarBrand">जय भोले गौशाला समिति</span>
       </a>
       <div class="toolbar-actions">
+        <a id="navDonateBtn" href="/donate" class="btn btn-saffron btn-small">
+          <span id="navDonateText">दान करें</span>
+        </a>
         <button id="backHomeNavBtn" type="button" class="btn btn-outline btn-small hidden">
           <span id="backHomeNavText">होम डैशबोर्ड</span>
         </button>
@@ -91,6 +95,11 @@
               </button>
             </form>
             <p id="lookupErrorText" class="lookup-error hidden" role="alert"></p>
+            <div class="hero-quick-links">
+              <a id="homeDonateCtaBtn" href="/donate" class="btn btn-saffron">
+                <span id="homeDonateCtaText">गौ सेवा हेतु ऑनलाइन दान करें</span>
+              </a>
+            </div>
           </div>
 
           <div class="hero-visual-col">
@@ -398,6 +407,169 @@
         <span id="footerUrl"></span>
       </div>
     </article>
+
+    <!-- ========================================================= -->
+    <!-- ONLINE DONATION PAGE (/donate)                            -->
+    <!-- ========================================================= -->
+    <section id="donateSection" class="donate-page hidden" aria-label="Online Donation">
+      <article class="hero-card">
+        <div class="hero-header">
+          <div class="pvc-org-group">
+            <img
+              class="hero-logo"
+              src="/assets/goshala-logo.jpg"
+              alt="जय भोले गौशाला समिति लोगो"
+            />
+            <div class="hero-org-text">
+              <span id="donPortalBadge" class="hero-badge">आधिकारिक गौ सेवा दान पोर्टल</span>
+              <h1 id="donHeroTitle">जय भोले गौशाला समिति — ऑनलाइन दान</h1>
+              <p id="donHeroSub" class="hero-slogan-main">आपका प्रत्येक योगदान निराश्रित गौवंश के चारे, औषधि व संरक्षण में समर्पित है।</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="pvc-ribbon">
+          <span class="verified-pill">
+            <span class="verified-dot" aria-hidden="true"></span>
+            <span id="donTrustPill">पारदर्शी व सत्यापित दान प्रणाली • डिजिटल रसीद सहित</span>
+          </span>
+          <span id="donVerificationPolicyChip" class="sponsor-pill">सफल सत्यापन के बाद ही रसीद जारी</span>
+        </div>
+
+        <div class="donate-body">
+          <form id="webDonationForm" class="donate-form-col" novalidate>
+            <div id="donAuthBanner" class="don-auth-banner don-auth-warn no-print" role="status">
+              <div class="don-auth-copy">
+                <strong id="donAuthStatusTitle">सुरक्षित दान हेतु Google साइन-इन आवश्यक है</strong>
+                <p id="donAuthStatusMsg" class="donate-notice-text">सर्वर-सत्यापित रसीद और सुरक्षा (Firebase Auth + App Check) के लिए कृपया Google से साइन-इन करें।</p>
+              </div>
+              <div class="don-auth-actions">
+                <button id="donGoogleSignInBtn" type="button" class="btn btn-primary btn-small">Google से साइन-इन करें</button>
+                <button id="donSignOutBtn" type="button" class="btn btn-outline btn-small hidden">साइन-आउट</button>
+              </div>
+            </div>
+            <div class="section-heading" id="donAmountHeading">1. दान राशि चुनें (₹)</div>
+            <div id="donPresetGrid" class="amount-chip-grid" role="group" aria-label="Preset Donation Amounts">
+              <button type="button" class="amount-chip" data-amount="51">₹51</button>
+              <button type="button" class="amount-chip" data-amount="101">₹101</button>
+              <button type="button" class="amount-chip" data-amount="251">₹251</button>
+              <button type="button" class="amount-chip active" data-amount="501">₹501</button>
+              <button type="button" class="amount-chip" data-amount="1100">₹1,100</button>
+              <button type="button" class="amount-chip" data-amount="2100">₹2,100</button>
+            </div>
+
+            <div class="donate-field">
+              <label for="donAmountInput" id="donAmountLabel">कस्टम दान राशि (₹) *</label>
+              <input id="donAmountInput" type="number" min="1" max="10000000" value="501" class="donate-input" required />
+            </div>
+
+            <label class="anon-toggle-row">
+              <input id="donAnonymousCheckbox" type="checkbox" />
+              <span id="donAnonymousLabel">गुप्त दान करें (रसीद पर नाम गोपनीय रहेगा)</span>
+            </label>
+
+            <div class="donate-form-grid">
+              <div class="donate-field" id="donNameWrap">
+                <label for="donNameInput" id="donNameLabel">दानदाता का नाम *</label>
+                <input id="donNameInput" type="text" maxlength="100" class="donate-input" placeholder="अपना पूरा नाम लिखें" />
+              </div>
+              <div class="donate-field">
+                <label for="donPhoneInput" id="donPhoneLabel">मोबाइल नंबर</label>
+                <input id="donPhoneInput" type="tel" maxlength="15" class="donate-input" placeholder="10 अंकों का मोबाइल नंबर" />
+              </div>
+              <div class="donate-field">
+                <label for="donEmailInput" id="donEmailLabel">ईमेल पता (वैकल्पिक)</label>
+                <input id="donEmailInput" type="email" maxlength="120" class="donate-input" placeholder="email@example.com" />
+              </div>
+              <div class="donate-field" id="donCityWrap">
+                <label for="donCityInput" id="donCityLabel">शहर / गाँव</label>
+                <input id="donCityInput" type="text" maxlength="100" class="donate-input" placeholder="उदा. पोरसा, मुरैना" />
+              </div>
+            </div>
+
+            <div class="donate-field">
+              <label for="donPurposeSelect" id="donPurposeLabel">दान का उद्देश्य</label>
+              <select id="donPurposeSelect" class="donate-input">
+                <option value="GAU_SEVA">गौ सेवा (Gau Seva)</option>
+                <option value="GREEN_FODDER">हरा चारा व पोषण (Green Fodder)</option>
+                <option value="MEDICAL_CARE">चिकित्सा व औषधि (Medical Care)</option>
+                <option value="SHED_CONSTRUCTION">शेड व आश्रय निर्माण (Shed Care)</option>
+              </select>
+            </div>
+
+            <div class="section-heading" id="donModeHeading">2. भुगतान माध्यम</div>
+            <div class="amount-chip-grid" role="group" aria-label="Payment Mode">
+              <button type="button" id="donModeUpiBtn" class="amount-chip active">UPI / QR कोड</button>
+              <button type="button" id="donModeRazorpayBtn" class="amount-chip">ऑनलाइन गेटवे (Razorpay)</button>
+            </div>
+
+            <div id="donUpiPanel" class="upi-qr-panel">
+              <div id="donUpiConfiguredBox" class="hidden">
+                <p id="donUpiIdDisplay" class="upi-vpa-label"></p>
+                <div class="qr-canvas-wrap upi-qr-center">
+                  <canvas id="donUpiQrCanvas" width="160" height="160" aria-label="Goshala UPI QR Code"></canvas>
+                </div>
+                <a id="donUpiDeepLinkBtn" href="#" class="btn btn-outline btn-small">UPI ऐप से भुगतान करें</a>
+              </div>
+              <p id="donUpiNoticeBox" class="donate-notice-text"></p>
+              <div class="donate-field">
+                <label for="donUtrInput" id="donUtrLabel">UPI UTR / ट्रांजेक्शन संदर्भ संख्या *</label>
+                <input id="donUtrInput" type="text" maxlength="80" class="donate-input" placeholder="उदा. 432198765432" />
+              </div>
+            </div>
+
+            <div id="donRazorpayPanel" class="upi-qr-panel hidden">
+              <p id="donRazorpayNotice" class="donate-notice-text"></p>
+              <div id="donGatewayStatusBox" class="donate-alert hidden"></div>
+            </div>
+
+            <p id="donFormError" class="lookup-error hidden" role="alert"></p>
+
+            <button id="donSubmitBtn" type="submit" class="btn btn-saffron">
+              <span id="donSubmitText">दान विवरण सुरक्षित दर्ज करें</span>
+            </button>
+          </form>
+
+          <!-- Status / Pending / Verified Receipt Column -->
+          <div class="donate-status-col">
+            <div id="donPendingCard" class="care-panel hidden">
+              <div class="section-heading" id="donPendingTitle">दान दर्ज — सत्यापन प्रतीक्षारत</div>
+              <p id="donPendingBody" class="lookup-desc"></p>
+              <div class="detail-cell">
+                <div class="detail-label" id="donPendingRcptLbl">संदर्भ / रसीद संख्या</div>
+                <div id="donPendingRcptVal" class="detail-value">--</div>
+              </div>
+            </div>
+
+            <div id="donReceiptCard" class="pvc-card receipt-card hidden" aria-label="Verified Donation Receipt">
+              <div class="pvc-header">
+                <div class="pvc-org-group">
+                  <img class="pvc-logo" src="/assets/goshala-logo.jpg" alt="Logo" />
+                  <div class="pvc-org-text">
+                    <h2 id="rcptGoshalaTitle">जय भोले गौशाला समिति</h2>
+                    <div id="rcptSubTitle" class="pvc-org-subtitle">आधिकारिक सत्यापित दान रसीद</div>
+                  </div>
+                </div>
+              </div>
+              <div class="profile-sections">
+                <div class="verified-pill"><span class="verified-dot"></span><span id="rcptVerifiedStatus">VERIFIED_SUCCESS</span></div>
+                <div class="details-grid">
+                  <div class="detail-cell"><div class="detail-label" id="rcptLblNo">रसीद संख्या</div><div id="rcptValNo" class="detail-value">--</div></div>
+                  <div class="detail-cell"><div class="detail-label" id="rcptLblDate">तिथि</div><div id="rcptValDate" class="detail-value">--</div></div>
+                  <div class="detail-cell"><div class="detail-label" id="rcptLblDonor">दानदाता</div><div id="rcptValDonor" class="detail-value">--</div></div>
+                  <div class="detail-cell"><div class="detail-label" id="rcptLblAmount">राशि</div><div id="rcptValAmount" class="detail-value">--</div></div>
+                  <div class="detail-cell full-span"><div class="detail-label" id="rcptLblRef">Payment / Order ID</div><div id="rcptValRef" class="detail-value">--</div></div>
+                </div>
+                <div class="action-bar no-print">
+                  <button id="rcptPrintBtn" type="button" class="btn btn-primary btn-small">PDF / प्रिंट रसीद</button>
+                  <a id="rcptWhatsappBtn" class="btn btn-whatsapp btn-small" href="#" target="_blank" rel="noopener noreferrer">WhatsApp रसीद</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
 
     <!-- Full-Screen Cow Photo Lightbox -->
     <div id="photoLightbox" class="lightbox-backdrop hidden no-print" role="dialog" aria-modal="true" aria-label="Cow Full Photo">

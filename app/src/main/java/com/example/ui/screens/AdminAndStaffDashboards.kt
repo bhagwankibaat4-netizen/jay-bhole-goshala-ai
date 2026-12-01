@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -314,7 +315,7 @@ fun AdminDashboardScreen(
                         )
                         AdminQuickBtn(
                             label = str(language, "आय/खर्च", "Ledger"),
-                            icon = Icons.Default.ReceiptLong,
+                            icon = Icons.AutoMirrored.Filled.ReceiptLong,
                             onClick = onQuickAddExpense,
                             modifier = Modifier.weight(1f),
                             testTag = "admin_quick_add_finance"
@@ -556,7 +557,7 @@ fun StaffDashboardScreen(
             add(StaffQuickAction(str(language, "चारा दर्ज", "Log Feed"), Icons.Default.Grass, "staff_quick_add_feed", onQuickAddFeed))
         }
         if (session.canAdd(AppModule.FINANCE)) {
-            add(StaffQuickAction(str(language, "खर्च/आय", "Expense"), Icons.Default.ReceiptLong, "staff_quick_add_finance", onQuickAddExpense))
+            add(StaffQuickAction(str(language, "खर्च/आय", "Expense"), Icons.AutoMirrored.Filled.ReceiptLong, "staff_quick_add_finance", onQuickAddExpense))
         }
         if (session.canAdd(AppModule.DONATIONS)) {
             add(StaffQuickAction(str(language, "दान दर्ज", "Donation"), Icons.Default.VolunteerActivism, "staff_quick_add_donation") { onNavigate(Routes.DONATIONS) })

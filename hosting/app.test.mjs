@@ -576,6 +576,99 @@ test('Web AI Security: Blocks direct client Gemini API keys, enforces X-Firebase
   assert.equal(ungroundedWebRes.usedGoogleSearch, false, 'Must NEVER falsely claim Google Search succeeded when 0 sources exist');
 });
 
+test('Phase 1 Online Donation: Routing (/donate), presets, anonymous masking, UPI URI, and strict VERIFIED_SUCCESS receipt gating', async () => {
+  // 1. /donate routing without breaking /cattle/* or /unknown-page
+  assert.deepEqual(app.resolveRoute('/donate', ''), { view: 'donate', animalCode: null, cattleId: null });
+  assert.deepEqual(app.resolveRoute('/donate/', ''), { view: 'donate', animalCode: null, cattleId: null });
+  assert.deepEqual(app.resolveRoute('/cattle/JBGS-G-357', ''), { view: 'cattle', animalCode: 'JBGS-G-357', cattleId: 'JBGS-G-357' });
+  assert.deepEqual(app.resolveRoute('/unknown-page', ''), { view: 'not_found', animalCode: null, cattleId: null });
 
+  // 2. Preset amounts & validation
+  assert.deepEqual(Array.from(app.DONATION_PRESET_AMOUNTS), [51, 101, 251, 501, 1100, 2100]);
+  assert.ok(app.validateWebDonationForm({ amountInr: 0, donorName: 'राम', paymentMode: 'UPI', paymentProviderRef: 'UTR1' }, 'hi'));
+  assert.ok(app.validateWebDonationForm({ amountInr: 501, donorName: '', anonymous: false, paymentMode: 'UPI', paymentProviderRef: 'UTR1' }, 'hi'));
+  assert.equal(
+    app.validateWebDonationForm({ amountInr: 501, donorName: '', anonymous: true, paymentMode: 'UPI', paymentProviderRef: 'UTR42' }, 'hi'),
+    null
+  );
+  assert.ok(
+    app.validateWebDonationForm({ amountInr: 501, donorName: 'राम', anonymous: false, paymentMode: 'UPI', paymentProviderRef: '' }, 'hi'),
+    'Static UPI submission must require UTR / ref note'
+  );
 
+  // 3. UPI URI builder rejects blank/invalid VPA and encodes valid VPA
+  assert.equal(app.buildWebUpiUri('', 'Gosala', 501, 'GAU_SEVA'), '');
+  const upiUri = app.buildWebUpiUri('jaybhole@upi', 'Jay Bhole Gosala', 1100, 'GREEN_FODDER');
+  assert.ok(upiUri.startsWith('upi://pay?pa=jaybhole%40upi'));
+  assert.ok(upiUri.includes('am=1100'));
+  assert.ok(upiUri.includes('cu=INR'));
 
+  // 4. Receipt gating: PENDING_VERIFICATION, FAILED, REFUNDED MUST NEVER unlock receipt or WhatsApp share
+  for (const blockedStatus of ['PENDING_VERIFICATION', 'FAILED', 'REFUNDED', '']) {
+    const blockedDon = {
+      receiptNumber: 'JBGS-RCPT-1001',
+      donorName: 'मोहन',
+      amountInr: 501,
+      paymentStatus: blockedStatus
+    };
+    assert.equal(app.isWebDonationReceiptUnlocked(blockedDon), false);
+    assert.equal(app.buildDonationReceiptWhatsAppUrl(blockedDon, 'hi'), null);
+  }
+
+  // Verified anonymous donation masks donor name
+  const verifiedAnon = {
+    receiptNumber: 'JBGS-RCPT-9009',
+    donorName: 'अमित शर्मा',
+    anonymous: true,
+    amountInr: 2100,
+    purpose: 'GAU_SEVA',
+    paymentId: 'pay_verified123',
+    dateStr: '2026-12-01',
+    paymentStatus: 'VERIFIED_SUCCESS'
+  };
+  assert.equal(app.isWebDonationReceiptUnlocked(verifiedAnon), true);
+  assert.equal(app.formatWebDonationDonorName(verifiedAnon, 'hi'), 'गुप्त दाता');
+  assert.equal(app.formatWebDonationDonorName(verifiedAnon, 'en'), 'Anonymous Donor');
+  const waUrl = app.buildDonationReceiptWhatsAppUrl(verifiedAnon, 'hi');
+  assert.ok(waUrl && waUrl.startsWith('https://wa.me/?text='));
+  const decodedWa = decodeURIComponent(waUrl);
+  assert.ok(decodedWa.includes('गुप्त दाता'));
+  assert.equal(decodedWa.includes('अमित शर्मा'), false, 'Anonymous donor real name must never leak in WhatsApp receipt');
+  assert.ok(decodedWa.includes('pay_verified123'));
+
+  // 5. Public payment_config parser reads non-secret fields cleanly
+  const parsedCfg = app.parsePublicPaymentConfigDoc({
+    fields: {
+      upiVpa: { stringValue: 'jbgs@sbi' },
+      upiPayeeName: { stringValue: 'Jay Bhole Gosala Samiti' },
+      razorpayEnabled: { booleanValue: true },
+      razorpayKeyId: { stringValue: 'rzp_live_123456' }
+    }
+  });
+  assert.equal(parsedCfg.upiVpa, 'jbgs@sbi');
+  assert.equal(parsedCfg.razorpayEnabled, true);
+  assert.equal(parsedCfg.razorpayKeyId, 'rzp_live_123456');
+  assert.equal(app.isWebRazorpayConfigured(parsedCfg), true);
+  assert.equal(app.isWebRazorpayConfigured(app.parsePublicPaymentConfigDoc(null)), false);
+  assert.equal(app.isWebRazorpayConfigured({ razorpayEnabled: false, razorpayKeyId: 'rzp_live_123456' }), false);
+  assert.equal(app.isWebRazorpayConfigured({ razorpayEnabled: true, razorpayKeyId: '' }), false);
+
+  // 6. hosting/index.html contains all /donate DOM anchors and zero Razorpay secrets
+  const html = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
+  const appJs = fs.readFileSync(path.resolve(__dirname, 'app.js'), 'utf8');
+  for (const id of [
+    'navDonateBtn',
+    'homeDonateCtaBtn',
+    'donateSection',
+    'donPresetGrid',
+    'donAmountInput',
+    'donAnonymousCheckbox',
+    'donUpiQrCanvas',
+    'donPendingCard',
+    'donReceiptCard',
+    'rcptWhatsappBtn'
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `Expected hosting/index.html to include id="${id}"`);
+  }
+  assert.equal(/rzp_live_[A-Za-z0-9]{10,}|RAZORPAY_KEY_SECRET/.test(appJs), false);
+});

@@ -596,6 +596,7 @@ class AiViewModel(
         // 4A. Authentication Failed (User Login / Session Error — distinct from App Check)
         val isExplicitAppCheck = rawLower.contains("app check") ||
             rawLower.contains("appcheck") ||
+            rawLower.contains("recaptcha") ||
             rawLower.contains("attestation")
         val isUserAuthLoginError = !isExplicitAppCheck && (
             rawLower.contains("firebaseauth") ||

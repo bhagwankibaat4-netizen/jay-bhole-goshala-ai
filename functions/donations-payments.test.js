@@ -1,0 +1,507 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('crypto');
+const {
+  sanitizeDonationInput,
+  computeRazorpayPaymentSignature,
+  verifyRazorpayPaymentSignature,
+  verifyRazorpayWebhookSignature,
+  createDonationOrderHandler,
+  verifyDonationPaymentHandler,
+  createRazorpayWebhookHandler,
+  createSubmitUpiOrManualDonationHandler,
+  createReconcileOrRefundDonationHandler
+} = require('./donations-payments.js');
+
+function createMockRes() {
+  return {
+    statusCode: 200,
+    headers: {},
+    body: null,
+    set(key, value) {
+      this.headers[key] = value;
+    },
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      this.body = payload;
+      return this;
+    },
+    send(payload) {
+      this.body = payload;
+      return this;
+    }
+  };
+}
+
+function createInMemoryPaymentStore() {
+  const donations = new Map();
+  const transactions = new Map();
+  const receipts = new Map();
+  const audits = [];
+  let seq = 1;
+
+  return {
+    donations,
+    transactions,
+    receipts,
+    audits,
+    async findDonationByIdempotencyKey(key) {
+      for (const [id, data] of donations.entries()) {
+        if (data.idempotencyKey === key) return { id, ...data };
+      }
+      return null;
+    },
+    async findDonationByOrderId(orderId) {
+      for (const [id, data] of donations.entries()) {
+        if (data.orderId === orderId) return { id, ...data };
+      }
+      return null;
+    },
+    async findDonationByPaymentId(paymentId) {
+      for (const [id, data] of donations.entries()) {
+        if (data.paymentId === paymentId) return { id, ...data };
+      }
+      return null;
+    },
+    async getDonationById(id) {
+      const data = donations.get(id);
+      return data ? { id, ...data } : null;
+    },
+    async createPendingDonationAndTransaction({ donationData, transactionData }) {
+      const donId = `don_${seq}`;
+      const txId = `tx_${seq}`;
+      seq += 1;
+      donations.set(donId, { ...donationData });
+      transactions.set(txId, { ...transactionData, entityId: donId });
+      return { donationId: donId, transactionId: txId };
+    },
+    async markDonationVerifiedAndIssueReceipt({
+      donationId,
+      receiptNumber,
+      paymentId,
+      orderId,
+      paymentMode,
+      actorUid,
+      reconciliationStatus = 'MATCHED',
+      auditSummary
+    }) {
+      const cur = donations.get(donationId);
+      if (!cur) return null;
+      const finalRcpt = cur.receiptNumber || receiptNumber || `JBGS-RCPT-${donationId}`;
+      donations.set(donationId, {
+        ...cur,
+        paymentStatus: 'VERIFIED_SUCCESS',
+        transactionStatus: 'SUCCESS',
+        reconciliationStatus,
+        paymentId: paymentId || cur.paymentId,
+        orderId: orderId || cur.orderId,
+        receiptNumber: finalRcpt
+      });
+      receipts.set(donationId, {
+        receiptNumber: finalRcpt,
+        donationId,
+        donorUid: cur.donorUid,
+        donorName: cur.anonymous ? 'गुप्त दाता / Anonymous Donor' : cur.donorName,
+        actualDonorName: cur.donorName,
+        anonymous: Boolean(cur.anonymous),
+        amountInr: cur.amountInr,
+        paymentMode: paymentMode || cur.paymentMode,
+        paymentId
+      });
+      audits.push({ action: 'VERIFY_PAYMENT', entityId: donationId, actorUid, summary: auditSummary });
+      return { donationId, receiptNumber: finalRcpt };
+    },
+    async markDonationFailed({ donationId, paymentId, orderId, failureReason, actorUid }) {
+      const cur = donations.get(donationId);
+      if (!cur) return null;
+      donations.set(donationId, {
+        ...cur,
+        paymentStatus: 'FAILED',
+        transactionStatus: 'FAILED',
+        reconciliationStatus: 'FAILED',
+        paymentId: paymentId || cur.paymentId,
+        orderId: orderId || cur.orderId,
+        failureReason
+      });
+      audits.push({ action: 'PAYMENT_FAILED', entityId: donationId, actorUid, summary: failureReason });
+      return { donationId, status: 'FAILED' };
+    },
+    async markDonationRefunded({ donationId, refundRef, refundReason, actorUid }) {
+      const cur = donations.get(donationId);
+      if (!cur) return null;
+      donations.set(donationId, {
+        ...cur,
+        paymentStatus: 'REFUNDED',
+        transactionStatus: 'REFUNDED',
+        refundStatus: 'PROCESSED',
+        reconciliationStatus: 'REFUNDED',
+        refundRef,
+        refundReason
+      });
+      audits.push({ action: 'REFUND', entityId: donationId, actorUid, summary: `${refundRef}: ${refundReason}` });
+      return { donationId, status: 'REFUNDED' };
+    }
+  };
+}
+
+test('Sanitize Donation Input: validates preset & custom amounts, anonymous mode, email, and idempotencyKey', () => {
+  const okAnon = sanitizeDonationInput({
+    amountInr: 51,
+    anonymous: true,
+    donorEmail: 'bhakt@example.com',
+    idempotencyKey: 'idem_1234567890'
+  });
+  assert.equal(okAnon.valid, true);
+  assert.equal(okAnon.data.amountPaise, 5100);
+  assert.equal(okAnon.data.anonymous, true);
+  assert.equal(okAnon.data.donorName, 'गुप्त दाता / Anonymous Donor');
+
+  const badAmount = sanitizeDonationInput({
+    amountInr: 0,
+    donorName: 'रमेश',
+    idempotencyKey: 'idem_1234567890'
+  });
+  assert.equal(badAmount.valid, false);
+
+  const badEmail = sanitizeDonationInput({
+    amountInr: 501,
+    donorName: 'रमेश',
+    donorEmail: 'invalid-email',
+    idempotencyKey: 'idem_1234567890'
+  });
+  assert.equal(badEmail.valid, false);
+});
+
+test('createDonationOrder: returns honest 412 MERCHANT_NOT_CONFIGURED when Razorpay secrets are missing', async () => {
+  const store = createInMemoryPaymentStore();
+  const handler = createDonationOrderHandler({
+    logger: { info() {}, warn() {}, error() {} },
+    verifyIdTokenFn: async () => ({ uid: 'donor_1', email: 'd@example.com' }),
+    verifyAppCheckFn: async () => ({ appId: 'app-1' }),
+    getRazorpayCredentials: () => ({ keyId: '', keySecret: '' }),
+    store
+  });
+
+  const res = createMockRes();
+  await handler(
+    {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer user-token',
+        'x-firebase-appcheck': 'eyJ.app.check'
+      },
+      body: {
+        amountInr: 1100,
+        donorName: 'सुरेश शर्मा',
+        donorPhone: '9876543210',
+        purpose: 'GAU_SEVA',
+        idempotencyKey: 'don_req_12345678'
+      }
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 412);
+  assert.equal(res.body.ok, false);
+  assert.equal(res.body.error, 'MERCHANT_NOT_CONFIGURED');
+  assert.equal(store.donations.size, 0, 'Must not fake a donation order without merchant config');
+});
+
+test('createDonationOrder + verifyDonationPayment: verifies Razorpay HMAC signature, protects anonymous privacy on receipt, and blocks duplicates', async () => {
+  const store = createInMemoryPaymentStore();
+  const keyId = 'rzp_test_key_id';
+  const keySecret = 'rzp_test_secret_999';
+
+  const createHandler = createDonationOrderHandler({
+    logger: { info() {}, warn() {}, error() {} },
+    verifyIdTokenFn: async () => ({ uid: 'donor_1', name: 'मोहन गुप्ता' }),
+    verifyAppCheckFn: async () => ({ appId: 'app-1' }),
+    getRazorpayCredentials: () => ({ keyId, keySecret }),
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ id: 'order_RzP_1001', amount: 210000, currency: 'INR' })
+    }),
+    store
+  });
+
+  const reqOrder = {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer user-token',
+      'x-firebase-appcheck': 'eyJ.app.check'
+    },
+    body: {
+      amountInr: 2100,
+      donorName: 'मोहन गुप्ता',
+      donorPhone: '9829011223',
+      donorEmail: 'mohan@example.com',
+      anonymous: true,
+      purpose: 'GREEN_FODDER',
+      idempotencyKey: 'don_unique_2100_key'
+    }
+  };
+
+  // 1. Order created safely as PENDING_VERIFICATION (NEVER VERIFIED_SUCCESS yet)
+  const orderRes = createMockRes();
+  await createHandler(reqOrder, orderRes);
+  assert.equal(orderRes.statusCode, 200);
+  assert.equal(orderRes.body.ok, true);
+  assert.equal(orderRes.body.orderId, 'order_RzP_1001');
+  assert.equal(orderRes.body.keyId, keyId);
+  assert.equal(JSON.stringify(orderRes.body).includes(keySecret), false, 'Never leak keySecret');
+  const donId = orderRes.body.donationId;
+  assert.equal(store.donations.get(donId).paymentStatus, 'PENDING_VERIFICATION');
+  assert.equal(store.receipts.size, 0, 'Receipt MUST NOT be issued before verified payment');
+
+  // 2. Duplicate order attempt with same idempotencyKey returns existing order idempotently
+  const dupOrderRes = createMockRes();
+  await createHandler(reqOrder, dupOrderRes);
+  assert.equal(dupOrderRes.statusCode, 200);
+  assert.equal(dupOrderRes.body.idempotent, true);
+  assert.equal(store.donations.size, 1);
+
+  // 3. Verify payment with INVALID signature -> marks FAILED, no receipt issued!
+  const verifyHandler = verifyDonationPaymentHandler({
+    logger: { info() {}, warn() {}, error() {} },
+    verifyIdTokenFn: async () => ({ uid: 'donor_1', name: 'मोहन गुप्ता' }),
+    verifyAppCheckFn: async () => ({ appId: 'app-1' }),
+    getRazorpayKeySecret: () => keySecret,
+    store
+  });
+
+  const badVerifyRes = createMockRes();
+  await verifyHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer user-token', 'x-firebase-appcheck': 'eyJ.app.check' },
+      body: {
+        donationId: donId,
+        razorpay_order_id: 'order_RzP_1001',
+        razorpay_payment_id: 'pay_RzP_9001',
+        razorpay_signature: 'tampered_signature_0000'
+      }
+    },
+    badVerifyRes
+  );
+  assert.equal(badVerifyRes.statusCode, 400);
+  assert.equal(badVerifyRes.body.error, 'INVALID_SIGNATURE');
+  assert.equal(store.donations.get(donId).paymentStatus, 'FAILED');
+  assert.equal(store.receipts.size, 0);
+
+  // 4. Verify payment with REAL HMAC-SHA256 signature -> VERIFIED_SUCCESS + 1:1 Receipt with Anonymous display name
+  const validSig = computeRazorpayPaymentSignature('order_RzP_1001', 'pay_RzP_9001', keySecret);
+  assert.equal(verifyRazorpayPaymentSignature('order_RzP_1001', 'pay_RzP_9001', validSig, keySecret), true);
+
+  const okVerifyRes = createMockRes();
+  await verifyHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer user-token', 'x-firebase-appcheck': 'eyJ.app.check' },
+      body: {
+        donationId: donId,
+        razorpay_order_id: 'order_RzP_1001',
+        razorpay_payment_id: 'pay_RzP_9001',
+        razorpay_signature: validSig
+      }
+    },
+    okVerifyRes
+  );
+  assert.equal(okVerifyRes.statusCode, 200);
+  assert.equal(okVerifyRes.body.paymentStatus, 'VERIFIED_SUCCESS');
+  assert.equal(store.donations.get(donId).paymentStatus, 'VERIFIED_SUCCESS');
+  assert.equal(store.receipts.get(donId).donorName, 'गुप्त दाता / Anonymous Donor');
+
+  // 5. Retrying order with same idempotencyKey AFTER success is blocked with 409 DUPLICATE_PAYMENT
+  const afterSuccessRes = createMockRes();
+  await createHandler(reqOrder, afterSuccessRes);
+  assert.equal(afterSuccessRes.statusCode, 409);
+  assert.equal(afterSuccessRes.body.error, 'DUPLICATE_PAYMENT');
+});
+
+test('razorpayWebhook: verifies webhook HMAC, handles payment.captured idempotently, preserves payment.failed, and updates refund.processed', async () => {
+  const store = createInMemoryPaymentStore();
+  const webhookSecret = 'whsec_test_secret_123';
+  const created = await store.createPendingDonationAndTransaction({
+    donationData: {
+      donorUid: 'donor_wh_1',
+      donorName: 'अनीता देवी',
+      amountInr: 501,
+      paymentMode: 'RAZORPAY',
+      orderId: 'order_wh_501',
+      paymentStatus: 'PENDING_VERIFICATION',
+      anonymous: false,
+      dateStr: '2026-12-01'
+    },
+    transactionData: { orderId: 'order_wh_501', amountInr: 501, status: 'CREATED' }
+  });
+
+  const webhookHandler = createRazorpayWebhookHandler({
+    logger: { info() {}, warn() {}, error() {} },
+    getWebhookSecret: () => webhookSecret,
+    store
+  });
+
+  const capturedPayload = JSON.stringify({
+    event: 'payment.captured',
+    payload: {
+      payment: { entity: { id: 'pay_wh_captured_1', order_id: 'order_wh_501', amount: 50100 } }
+    }
+  });
+  const capturedSig = crypto.createHmac('sha256', webhookSecret).update(capturedPayload).digest('hex');
+
+  assert.equal(verifyRazorpayWebhookSignature(capturedPayload, 'wrong_sig', webhookSecret), false);
+  assert.equal(verifyRazorpayWebhookSignature(capturedPayload, capturedSig, webhookSecret), true);
+
+  // First webhook capture -> marks VERIFIED_SUCCESS & issues receipt
+  const resCap1 = createMockRes();
+  await webhookHandler(
+    {
+      method: 'POST',
+      headers: { 'x-razorpay-signature': capturedSig },
+      rawBody: Buffer.from(capturedPayload),
+      body: JSON.parse(capturedPayload)
+    },
+    resCap1
+  );
+  assert.equal(resCap1.statusCode, 200);
+  assert.equal(store.donations.get(created.donationId).paymentStatus, 'VERIFIED_SUCCESS');
+  assert.equal(store.receipts.size, 1);
+
+  // Duplicate webhook replay -> idempotent, zero duplicate receipt
+  const resCap2 = createMockRes();
+  await webhookHandler(
+    {
+      method: 'POST',
+      headers: { 'x-razorpay-signature': capturedSig },
+      rawBody: Buffer.from(capturedPayload),
+      body: JSON.parse(capturedPayload)
+    },
+    resCap2
+  );
+  assert.equal(resCap2.statusCode, 200);
+  assert.equal(resCap2.body.idempotent, true);
+
+  // Webhook refund -> updates status to REFUNDED + writes audit log
+  const refundPayload = JSON.stringify({
+    event: 'refund.processed',
+    payload: {
+      refund: { entity: { id: 'rfnd_777', payment_id: 'pay_wh_captured_1', notes: { reason: 'Donor double debit' } } }
+    }
+  });
+  const refundSig = crypto.createHmac('sha256', webhookSecret).update(refundPayload).digest('hex');
+  const resRefund = createMockRes();
+  await webhookHandler(
+    {
+      method: 'POST',
+      headers: { 'x-razorpay-signature': refundSig },
+      rawBody: Buffer.from(refundPayload),
+      body: JSON.parse(refundPayload)
+    },
+    resRefund
+  );
+  assert.equal(resRefund.statusCode, 200);
+  assert.equal(store.donations.get(created.donationId).paymentStatus, 'REFUNDED');
+  assert.equal(store.donations.get(created.donationId).refundRef, 'rfnd_777');
+  assert.ok(store.audits.some((a) => a.action === 'REFUND'));
+});
+
+test('submitUpiOrManualDonation: NEVER auto-verifies Static UPI QR payments and keeps PENDING_VERIFICATION', async () => {
+  const store = createInMemoryPaymentStore();
+  const handler = createSubmitUpiOrManualDonationHandler({
+    verifyIdTokenFn: async () => ({ uid: 'public_99' }),
+    verifyAppCheckFn: async () => ({ appId: 'app-1' }),
+    store
+  });
+
+  const res = createMockRes();
+  await handler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer user-token', 'x-firebase-appcheck': 'eyJ.app.check' },
+      body: {
+        amountInr: 101,
+        donorName: 'विकास पटेल',
+        paymentMode: 'UPI',
+        paymentProviderRef: 'UTR1234567890',
+        paymentStatus: 'VERIFIED_SUCCESS', // client attempts to spoof success
+        idempotencyKey: 'upi_idem_key_101'
+      }
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.paymentStatus, 'PENDING_VERIFICATION');
+  assert.equal(store.donations.get(res.body.donationId).paymentStatus, 'PENDING_VERIFICATION');
+  assert.equal(store.receipts.size, 0, 'Static UPI QR must NOT generate verified receipt automatically');
+});
+
+test('reconcileOrRefundDonation: strictly Admin-only and logs Audit entries for reconciliation and refund', async () => {
+  const store = createInMemoryPaymentStore();
+  const seeded = await store.createPendingDonationAndTransaction({
+    donationData: {
+      donorUid: 'pub_2',
+      donorName: 'गीता शर्मा',
+      amountInr: 501,
+      paymentMode: 'UPI',
+      paymentProviderRef: 'UTR-5555',
+      paymentStatus: 'PENDING_VERIFICATION'
+    },
+    transactionData: { amountInr: 501, status: 'PENDING' }
+  });
+
+  const handler = createReconcileOrRefundDonationHandler({
+    verifyIdTokenFn: async (token) =>
+      token === 'admin-tok'
+        ? { uid: 'admin_1', email: 'bhagwankibaat4@gmail.com' }
+        : { uid: 'pub_2', email: 'public@example.com' },
+    lookupAdminRoleFn: async () => false,
+    store
+  });
+
+  // Public user blocked with 403
+  const resForbidden = createMockRes();
+  await handler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer pub-tok' },
+      body: { donationId: seeded.donationId, action: 'VERIFY' }
+    },
+    resForbidden
+  );
+  assert.equal(resForbidden.statusCode, 403);
+
+  // Admin reconciles/verifies -> VERIFIED_SUCCESS + Receipt issued + Audit entry
+  const resAdminVerify = createMockRes();
+  await handler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-tok' },
+      body: { donationId: seeded.donationId, action: 'RECONCILE', externalRef: 'BANK_UTR_5555' }
+    },
+    resAdminVerify
+  );
+  assert.equal(resAdminVerify.statusCode, 200);
+  assert.equal(store.donations.get(seeded.donationId).paymentStatus, 'VERIFIED_SUCCESS');
+  assert.equal(store.receipts.size, 1);
+
+  // Admin refunds -> REFUNDED + Audit entry
+  const resRefund = createMockRes();
+  await handler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-tok' },
+      body: { donationId: seeded.donationId, action: 'REFUND', reason: 'Duplicate UPI transfer', externalRef: 'RFND_MAN_1' }
+    },
+    resRefund
+  );
+  assert.equal(resRefund.statusCode, 200);
+  assert.equal(store.donations.get(seeded.donationId).paymentStatus, 'REFUNDED');
+  assert.ok(store.audits.some((a) => a.action === 'REFUND' && a.entityId === seeded.donationId));
+});

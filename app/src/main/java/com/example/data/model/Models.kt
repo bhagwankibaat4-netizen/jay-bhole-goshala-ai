@@ -609,23 +609,64 @@ data class Donation(
     val dateStr: String = "",
     val recordedBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val donorEmail: String = "",
+    val anonymous: Boolean = false,
+    val paymentMode: String = "UPI",
+    val idempotencyKey: String = "",
+    val orderId: String = "",
+    val paymentId: String = "",
+    val transactionStatus: String = "",
+    val reconciliationStatus: String = "",
+    val refundStatus: String = "",
+    val refundRef: String = "",
+    val refundReason: String = "",
+    val failureReason: String = "",
+    val archived: Boolean = false
 ) {
-    fun toCreateMap(): Map<String, Any> = mapOf(
-        "donorUid" to donorUid,
-        "donorName" to donorName,
-        "donorPhone" to donorPhone,
-        "donorCity" to donorCity,
-        "purpose" to purpose,
-        "amountInr" to amountInr,
-        "paymentProviderRef" to paymentProviderRef,
-        "paymentStatus" to paymentStatus,
-        "receiptNumber" to receiptNumber,
-        "dateStr" to dateStr,
-        "recordedBy" to recordedBy,
-        "createdAt" to FieldValue.serverTimestamp(),
-        "updatedAt" to FieldValue.serverTimestamp()
-    )
+    fun isReceiptUnlocked(): Boolean = paymentStatus == "VERIFIED_SUCCESS"
+
+    fun displayDonorName(isHindi: Boolean): String = when {
+        anonymous -> if (isHindi) "गुप्त दाता" else "Anonymous Donor"
+        donorName.isNotBlank() -> donorName
+        else -> if (isHindi) "गौसेवक" else "Donor"
+    }
+
+    fun toCreateMap(): Map<String, Any> = buildMap {
+        put("donorUid", donorUid)
+        put("donorName", if (anonymous && donorName.isBlank()) "गुप्त दाता / Anonymous Donor" else donorName)
+        put("donorPhone", donorPhone)
+        put("donorEmail", donorEmail)
+        put("donorCity", donorCity)
+        put("anonymous", anonymous)
+        put("purpose", purpose)
+        put("amountInr", amountInr)
+        put("paymentMode", paymentMode.ifBlank { "UPI" })
+        put("paymentProviderRef", paymentProviderRef)
+        put("paymentStatus", paymentStatus)
+        put("receiptNumber", receiptNumber)
+        put("dateStr", dateStr)
+        put("recordedBy", recordedBy)
+        if (idempotencyKey.isNotBlank()) put("idempotencyKey", idempotencyKey)
+        if (orderId.isNotBlank()) put("orderId", orderId)
+        if (paymentId.isNotBlank()) put("paymentId", paymentId)
+        if (transactionStatus.isNotBlank()) put("transactionStatus", transactionStatus)
+        if (reconciliationStatus.isNotBlank()) put("reconciliationStatus", reconciliationStatus)
+        if (refundStatus.isNotBlank()) put("refundStatus", refundStatus)
+        if (refundRef.isNotBlank()) put("refundRef", refundRef)
+        if (refundReason.isNotBlank()) put("refundReason", refundReason)
+        if (failureReason.isNotBlank()) put("failureReason", failureReason)
+        put("archived", archived)
+        put("createdAt", FieldValue.serverTimestamp())
+        put("updatedAt", FieldValue.serverTimestamp())
+    }
+
+    companion object {
+        val PRESET_AMOUNTS: List<Long> = listOf(51L, 101L, 251L, 501L, 1100L, 2100L)
+        val ALL_PURPOSES: List<String> = listOf("GAU_SEVA", "GREEN_FODDER", "MEDICAL_CARE", "SHED_CONSTRUCTION", "EMERGENCY_RESCUE")
+        val ALL_STATUSES: List<String> = listOf("PENDING_VERIFICATION", "VERIFIED_SUCCESS", "FAILED", "REFUNDED")
+        val ALL_PAYMENT_MODES: List<String> = listOf("UPI", "RAZORPAY", "CASH")
+    }
 }
 
 @Keep
@@ -1011,3 +1052,143 @@ data class AuditLog(
     val summary: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class PublicPaymentConfig(
+    @DocumentId val id: String = "public",
+    val upiVpa: String = "",
+    val upiPayeeName: String = "Jay Bhole Gosala Samiti",
+    val razorpayEnabled: Boolean = false,
+    val razorpayKeyId: String = "",
+    val functionsBaseUrl: String = "https://us-central1-gen-lang-client-0821187064.cloudfunctions.net",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun hasConfiguredUpi(): Boolean = upiVpa.trim().contains("@") && upiVpa.trim().length >= 5
+
+    fun hasConfiguredRazorpay(): Boolean = razorpayEnabled && razorpayKeyId.trim().startsWith("rzp_")
+
+    fun toSaveMap(): Map<String, Any> = mapOf(
+        "upiVpa" to upiVpa.trim().take(120),
+        "upiPayeeName" to upiPayeeName.trim().ifBlank { "Jay Bhole Gosala Samiti" }.take(100),
+        "razorpayEnabled" to razorpayEnabled,
+        "razorpayKeyId" to razorpayKeyId.trim().take(80),
+        "functionsBaseUrl" to functionsBaseUrl.trim()
+            .ifBlank { "https://us-central1-gen-lang-client-0821187064.cloudfunctions.net" }
+            .trimEnd('/')
+            .take(250),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+}
+
+data class DonationSummaryMetrics(
+    val totalVerifiedInr: Double = 0.0,
+    val todayVerifiedInr: Double = 0.0,
+    val monthVerifiedInr: Double = 0.0,
+    val yearVerifiedInr: Double = 0.0,
+    val verifiedCount: Int = 0,
+    val pendingCount: Int = 0,
+    val failedCount: Int = 0,
+    val refundedCount: Int = 0
+)
+
+object DonationAnalyticsHelper {
+    fun computeSummary(donations: List<Donation>, todayIso: String): DonationSummaryMetrics {
+        val monthPrefix = if (todayIso.length >= 7) todayIso.substring(0, 7) else ""
+        val yearPrefix = if (todayIso.length >= 4) todayIso.substring(0, 4) else ""
+
+        var totalVerified = 0.0
+        var todayVerified = 0.0
+        var monthVerified = 0.0
+        var yearVerified = 0.0
+        var verifiedCount = 0
+        var pendingCount = 0
+        var failedCount = 0
+        var refundedCount = 0
+
+        for (d in donations) {
+            if (d.archived) continue
+            when (d.paymentStatus) {
+                "VERIFIED_SUCCESS" -> {
+                    verifiedCount++
+                    totalVerified += d.amountInr
+                    if (todayIso.isNotBlank() && d.dateStr == todayIso) todayVerified += d.amountInr
+                    if (monthPrefix.isNotBlank() && d.dateStr.startsWith(monthPrefix)) monthVerified += d.amountInr
+                    if (yearPrefix.isNotBlank() && d.dateStr.startsWith(yearPrefix)) yearVerified += d.amountInr
+                }
+                "PENDING_VERIFICATION" -> pendingCount++
+                "FAILED" -> failedCount++
+                "REFUNDED" -> refundedCount++
+            }
+        }
+        return DonationSummaryMetrics(
+            totalVerifiedInr = totalVerified,
+            todayVerifiedInr = todayVerified,
+            monthVerifiedInr = monthVerified,
+            yearVerifiedInr = yearVerified,
+            verifiedCount = verifiedCount,
+            pendingCount = pendingCount,
+            failedCount = failedCount,
+            refundedCount = refundedCount
+        )
+    }
+}
+
+object DonationPaymentHelper {
+    fun buildUpiPaymentUri(
+        upiVpa: String,
+        payeeName: String,
+        amountInr: Double,
+        transactionNote: String,
+        transactionRef: String = ""
+    ): String {
+        val cleanVpa = upiVpa.trim()
+        if (!cleanVpa.contains("@") || amountInr < 1.0) return ""
+        val cleanPayee = payeeName.trim().ifBlank { "Jay Bhole Gosala Samiti" }
+        val amtStr = if (amountInr % 1.0 == 0.0) amountInr.toLong().toString() else String.format(java.util.Locale.US, "%.2f", amountInr)
+        val note = transactionNote.trim().ifBlank { "Gau Seva Donation" }.take(60)
+        fun enc(s: String): String = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+        return buildString {
+            append("upi://pay?pa=").append(enc(cleanVpa))
+            append("&pn=").append(enc(cleanPayee))
+            append("&am=").append(enc(amtStr))
+            append("&cu=INR")
+            append("&tn=").append(enc(note))
+            if (transactionRef.isNotBlank()) {
+                append("&tr=").append(enc(transactionRef.trim().take(35)))
+            }
+        }
+    }
+
+    fun buildIdempotencyKey(uid: String, amountInr: Double, purpose: String, clientNonce: String): String {
+        val cleanNonce = clientNonce.trim().replace(Regex("[^A-Za-z0-9_-]"), "").take(32)
+        val cleanUid = uid.trim().replace(Regex("[^A-Za-z0-9_-]"), "").take(24)
+        return "don_${cleanUid}_${amountInr.toLong()}_${purpose.take(12)}_$cleanNonce"
+    }
+
+    fun validateDonationInput(
+        amountInr: Double,
+        donorName: String,
+        donorPhone: String,
+        donorEmail: String,
+        anonymous: Boolean,
+        isHindi: Boolean
+    ): String? {
+        if (!amountInr.isFinite() || amountInr < 1.0 || amountInr > 10_000_000.0) {
+            return if (isHindi) "कृपया ₹1 से ₹1,00,00,000 के बीच मान्य दान राशि दर्ज करें।" else "Please enter a valid donation amount between ₹1 and ₹1,00,00,000."
+        }
+        if (!anonymous && donorName.trim().length < 2) {
+            return if (isHindi) "कृपया दानदाता का नाम दर्ज करें (या गुप्त दान चुनें)।" else "Please enter donor name (or select Anonymous Donation)."
+        }
+        val cleanPhone = donorPhone.trim()
+        if (cleanPhone.isNotBlank() && cleanPhone.filter { it.isDigit() }.length !in 10..15) {
+            return if (isHindi) "कृपया मान्य 10 अंकों का मोबाइल नंबर दर्ज करें।" else "Please enter a valid 10-digit mobile number."
+        }
+        val cleanEmail = donorEmail.trim()
+        if (cleanEmail.isNotBlank() && (!cleanEmail.contains("@") || !cleanEmail.contains("."))) {
+            return if (isHindi) "कृपया मान्य ईमेल पता दर्ज करें।" else "Please enter a valid email address."
+        }
+        return null
+    }
+}
+

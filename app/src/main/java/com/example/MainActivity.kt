@@ -507,6 +507,8 @@ private fun GosalaAuthenticatedShell(
     val auditLogsState by gosalaViewModel.auditLogsState.collectAsStateWithLifecycle()
     val aiVetReportsState by gosalaViewModel.aiVetReportsState.collectAsStateWithLifecycle()
     val adminAiDiagnosticState by aiViewModel.adminDiagnosticState.collectAsStateWithLifecycle()
+    val publicPaymentConfig by gosalaViewModel.publicPaymentConfig.collectAsStateWithLifecycle()
+    val activeGatewayOrder by gosalaViewModel.activeGatewayOrder.collectAsStateWithLifecycle()
 
     val cattleList = (cattleState as? DataUiState.Success)?.data.orEmpty()
     val healthList = (healthState as? DataUiState.Success)?.data.orEmpty()
@@ -1100,7 +1102,23 @@ private fun GosalaAuthenticatedShell(
                                 onUpdateSponsorship = { sp -> gosalaViewModel.updateSponsorship(sp, language) },
                                 onDeleteSponsorship = { id -> gosalaViewModel.deleteSponsorship(id, language) },
                                 initialTabIndex = requestedTab,
-                                onVerifySponsorshipPayment = { sp, status -> gosalaViewModel.verifySponsorshipPayment(sp, status, language) }
+                                onVerifySponsorshipPayment = { sp, status -> gosalaViewModel.verifySponsorshipPayment(sp, status, language) },
+                                publicPaymentConfig = publicPaymentConfig,
+                                isSubmitting = isNotifSubmitting,
+                                activeGatewayOrder = activeGatewayOrder,
+                                onClearGatewayOrder = { gosalaViewModel.clearActiveGatewayOrder() },
+                                onCreateOnlineDonationOrder = { don, key ->
+                                    gosalaViewModel.createOnlineDonationOrder(don, key, language)
+                                },
+                                onVerifyOnlineDonationPayment = { donId, ordId, payId, sig ->
+                                    gosalaViewModel.verifyOnlineDonationPayment(donId, ordId, payId, sig, language)
+                                },
+                                onRefundDonation = { don, ref, reason ->
+                                    gosalaViewModel.refundDonation(don, ref, reason, language)
+                                },
+                                onSavePublicPaymentConfig = { cfg ->
+                                    gosalaViewModel.savePublicPaymentConfig(cfg, language)
+                                }
                             )
                         }
                     }

@@ -420,8 +420,8 @@ class CowQrScannerAndDetailRobolectricTest {
                     onSponsorCattle = {},
                     onLookupCattleByQr = { raw ->
                         val parsed = QrAndExportUtils.parseCattleQrPayload(raw)
-                        val match = allCows.firstOrNull { !parsed?.cowDocId.isNullOrBlank() && it.id == parsed?.cowDocId }
-                            ?: allCows.firstOrNull { !parsed?.animalCode.isNullOrBlank() && it.animalCode.equals(parsed?.animalCode, ignoreCase = true) }
+                        val match = allCows.firstOrNull { !parsed.cowDocId.isNullOrBlank() && it.id == parsed.cowDocId }
+                            ?: allCows.firstOrNull { !parsed.animalCode.isNullOrBlank() && it.animalCode.equals(parsed.animalCode, ignoreCase = true) }
                         Result.success(match)
                     }
                 )

@@ -15,6 +15,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.example.R
 import com.example.data.model.Cattle
+import com.example.data.model.Donation
 import com.example.data.model.FeedAndOperationLog
 import com.example.data.model.HealthRecord
 import com.google.firebase.firestore.FieldValue
@@ -1012,5 +1013,257 @@ object QrAndExportUtils {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, chooserTitle))
+    }
+
+    /**
+     * Generates a bilingual Official Donation Receipt PDF with Goshala logo & seal.
+     * Security & Payment Integrity: Refuses receipt PDF if paymentStatus != VERIFIED_SUCCESS.
+     */
+    fun exportDonationReceiptPdf(
+        context: Context,
+        donation: Donation,
+        language: AppLanguage
+    ): Result<File> {
+        if (!donation.isReceiptUnlocked()) {
+            return Result.failure(
+                IllegalStateException(
+                    str(
+                        language,
+                        "भुगतान सत्यापित (VERIFIED_SUCCESS) होने के बाद ही आधिकारिक रसीद डाउनलोड की जा सकती है।",
+                        "Official donation receipt PDF can only be generated after VERIFIED_SUCCESS."
+                    )
+                )
+            )
+        }
+        return try {
+            val receiptsDir = File(context.cacheDir, "reports").apply { mkdirs() }
+            val safeNum = donation.receiptNumber.ifBlank { donation.id.ifBlank { "RCPT" } }
+                .replace(Regex("[^A-Za-z0-9_\\-]"), "_")
+            val outFile = File(receiptsDir, "Donation_${safeNum}_${System.currentTimeMillis()}.pdf")
+
+            val document = PdfDocument()
+            try {
+                val pageWidth = 595
+                val pageHeight = 842
+                val page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create())
+                drawDonationReceiptOnCanvas(
+                    canvas = page.canvas,
+                    pageWidth = pageWidth,
+                    pageHeight = pageHeight,
+                    context = context,
+                    donation = donation,
+                    language = language
+                )
+                document.finishPage(page)
+                FileOutputStream(outFile).use { fos -> document.writeTo(fos) }
+            } finally {
+                runCatching { document.close() }
+            }
+            Result.success(outFile)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    internal fun drawDonationReceiptOnCanvas(
+        canvas: Canvas,
+        pageWidth: Int,
+        pageHeight: Int,
+        context: Context,
+        donation: Donation,
+        language: AppLanguage
+    ) {
+        val isEn = language == AppLanguage.ENGLISH
+        val creamPaint = Paint().apply { color = Color.parseColor("#FCF8F0") }
+        val borderPaint = Paint().apply {
+            color = Color.parseColor("#CFA349")
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        val headerPaint = Paint().apply { color = Color.parseColor("#124B32") }
+        val goldLinePaint = Paint().apply {
+            color = Color.parseColor("#CFA349")
+            strokeWidth = 2.5f
+        }
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 18f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val subWhitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F4E4BD")
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val addrWhitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 9f
+        }
+        val badgeFillPaint = Paint().apply { color = Color.parseColor("#DCFCE7") }
+        val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#166534")
+            textSize = 11f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#4E5D55")
+            textSize = 10f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1A241F")
+            textSize = 12f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val boxFillPaint = Paint().apply { color = Color.parseColor("#F8F6F0") }
+        val boxStrokePaint = Paint().apply {
+            color = Color.parseColor("#DFD7C6")
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
+
+        val cardRect = RectF(24f, 24f, pageWidth - 24f, pageHeight - 24f)
+        canvas.drawRoundRect(cardRect, 18f, 18f, creamPaint)
+        canvas.drawRoundRect(RectF(24f, 24f, pageWidth - 24f, 128f), 18f, 18f, headerPaint)
+        canvas.drawRect(24f, 108f, pageWidth - 24f, 128f, headerPaint)
+        canvas.drawLine(24f, 128f, pageWidth - 24f, 128f, goldLinePaint)
+
+        runCatching {
+            val logoBmp = BitmapFactory.decodeResource(context.resources, R.drawable.img_official_goshala_logo)
+            if (logoBmp != null) {
+                canvas.drawBitmap(logoBmp, null, RectF(42f, 40f, 106f, 104f), null)
+            }
+        }
+        canvas.drawText(if (isEn) GosalaBrand.NAME_EN else GosalaBrand.NAME_HI, 120f, 64f, titlePaint)
+        canvas.drawText(
+            if (isEn) "OFFICIAL VERIFIED DONATION RECEIPT" else "आधिकारिक सत्यापित दान रसीद",
+            120f,
+            84f,
+            subWhitePaint
+        )
+        canvas.drawText(
+            if (isEn) GosalaBrand.ADDRESS_EN else GosalaBrand.ADDRESS_HI,
+            120f,
+            104f,
+            addrWhitePaint
+        )
+
+        // Verified status banner
+        canvas.drawRoundRect(RectF(42f, 146f, pageWidth - 42f, 180f), 10f, 10f, badgeFillPaint)
+        canvas.drawText(
+            if (isEn) "STATUS: VERIFIED PAYMENT (SUCCESS)" else "स्थिति: सत्यापित सफल दान भुगतान (VERIFIED)",
+            56f,
+            167f,
+            badgeTextPaint
+        )
+
+        val donorShown = donation.displayDonorName(!isEn)
+        val phoneShown = when {
+            donation.anonymous -> if (isEn) "Hidden (Anonymous)" else "गोपनीय (गुप्त दान)"
+            donation.donorPhone.isNotBlank() -> donation.donorPhone
+            else -> "-"
+        }
+        val refShown = donation.paymentId.ifBlank { donation.paymentProviderRef }.ifBlank { "-" }
+
+        val rows = listOf(
+            (if (isEn) "Receipt Number" else "रसीद संख्या") to donation.receiptNumber.ifBlank { "-" },
+            (if (isEn) "Donation Date" else "दान तिथि") to donation.dateStr.ifBlank { todayIso() },
+            (if (isEn) "Donor Name" else "दानदाता का नाम") to donorShown,
+            (if (isEn) "Mobile Number" else "मोबाइल नंबर") to phoneShown,
+            (if (isEn) "City / Village" else "शहर / गाँव") to (if (donation.anonymous) "-" else donation.donorCity.ifBlank { "-" }),
+            (if (isEn) "Donation Purpose" else "दान उद्देश्य") to donation.purpose.ifBlank { "GAU_SEVA" },
+            (if (isEn) "Amount Received" else "प्राप्त दान राशि") to "₹${donation.amountInr.toLong()}",
+            (if (isEn) "Payment Mode" else "भुगतान माध्यम") to donation.paymentMode.ifBlank { "UPI" },
+            (if (isEn) "Payment / UTR / Gateway ID" else "भुगतान / UTR / गेटवे संदर्भ") to refShown,
+            (if (isEn) "Order ID" else "ऑर्डर आईडी") to donation.orderId.ifBlank { "-" }
+        )
+
+        var y = 200f
+        rows.forEach { (lbl, valStr) ->
+            val rowRect = RectF(42f, y, pageWidth - 42f, y + 46f)
+            canvas.drawRoundRect(rowRect, 8f, 8f, boxFillPaint)
+            canvas.drawRoundRect(rowRect, 8f, 8f, boxStrokePaint)
+            canvas.drawText(lbl, 56f, y + 17f, labelPaint)
+            canvas.drawText(valStr.take(58), 56f, y + 36f, valuePaint)
+            y += 54f
+        }
+
+        canvas.drawText(
+            if (isEn) "Thank you for supporting destitute cows at Jay Bhole Gosala Samiti." else "गौमाता की सेवा में अमूल्य सहयोग हेतु जय भोले गौशाला समिति आपका आभार व्यक्त करती है।",
+            42f,
+            pageHeight - 54f,
+            labelPaint
+        )
+        canvas.drawRoundRect(cardRect, 18f, 18f, borderPaint)
+    }
+
+    fun buildDonationReceiptWhatsAppText(donation: Donation, language: AppLanguage): String {
+        val isEn = language == AppLanguage.ENGLISH
+        val donorShown = donation.displayDonorName(!isEn)
+        val refShown = donation.paymentId.ifBlank { donation.paymentProviderRef }.ifBlank { "-" }
+        return if (isEn) {
+            buildString {
+                appendLine("${GosalaBrand.NAME_EN} — Verified Donation Receipt")
+                appendLine("Receipt No.: ${donation.receiptNumber}")
+                appendLine("Donor: $donorShown")
+                appendLine("Amount: ₹${donation.amountInr.toLong()}")
+                appendLine("Purpose: ${donation.purpose}")
+                appendLine("Date: ${donation.dateStr}")
+                appendLine("Payment Ref: $refShown")
+                appendLine("Status: ${donation.paymentStatus}")
+                append("Portal: $PUBLIC_HOSTING_BASE_URL/donate")
+            }
+        } else {
+            buildString {
+                appendLine("${GosalaBrand.NAME_HI} — सत्यापित दान रसीद")
+                appendLine("रसीद संख्या: ${donation.receiptNumber}")
+                appendLine("दानदाता: $donorShown")
+                appendLine("दान राशि: ₹${donation.amountInr.toLong()}")
+                appendLine("उद्देश्य: ${donation.purpose}")
+                appendLine("तिथि: ${donation.dateStr}")
+                appendLine("भुगतान संदर्भ: $refShown")
+                appendLine("स्थिति: सत्यापित सफल (${donation.paymentStatus})")
+                append("ऑनलाइन दान पोर्टल: $PUBLIC_HOSTING_BASE_URL/donate")
+            }
+        }
+    }
+
+    fun shareDonationReceiptOnWhatsApp(
+        context: Context,
+        donation: Donation,
+        language: AppLanguage,
+        pdfFile: File? = null
+    ) {
+        if (!donation.isReceiptUnlocked()) return
+        val message = buildDonationReceiptWhatsAppText(donation, language)
+        if (pdfFile != null && pdfFile.exists()) {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_TEXT, message)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(
+                Intent.createChooser(intent, str(language, "दान रसीद शेयर करें", "Share Donation Receipt"))
+            )
+            return
+        }
+        val encoded = URLEncoder.encode(message, "UTF-8")
+        val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/?text=$encoded"))
+        try {
+            context.startActivity(waIntent)
+        } catch (_: Exception) {
+            val fallback = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, message)
+            }
+            context.startActivity(
+                Intent.createChooser(
+                    fallback,
+                    str(language, "दान रसीद शेयर करें", "Share Donation Receipt")
+                )
+            )
+        }
     }
 }

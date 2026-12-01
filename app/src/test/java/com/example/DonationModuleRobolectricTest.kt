@@ -1,0 +1,496 @@
+package com.example
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import com.example.core.AppLanguage
+import com.example.core.QrAndExportUtils
+import com.example.data.model.*
+import com.example.data.repository.DiagnosticHttpResponse
+import com.example.data.repository.DonationPaymentGatewayRepository
+import com.example.ui.screens.DonationAndAdoptionScreen
+import com.example.ui.theme.GosalaTheme
+import com.example.ui.viewmodel.DataUiState
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class DonationModuleRobolectricTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun `preset amounts validation and idempotency key enforce domain rules`() {
+        assertEquals(listOf(51L, 101L, 251L, 501L, 1100L, 2100L), Donation.PRESET_AMOUNTS)
+
+        // Non-anonymous requires name
+        val missingNameErr = DonationPaymentHelper.validateDonationInput(
+            amountInr = 501.0,
+            donorName = " ",
+            donorPhone = "9876543210",
+            donorEmail = "devotee@example.com",
+            anonymous = false,
+            isHindi = true
+        )
+        assertNotNull(missingNameErr)
+
+        // Anonymous allows blank name
+        val anonOk = DonationPaymentHelper.validateDonationInput(
+            amountInr = 1100.0,
+            donorName = "",
+            donorPhone = "9876543210",
+            donorEmail = "",
+            anonymous = true,
+            isHindi = true
+        )
+        assertNull(anonOk)
+
+        // Invalid amount rejected
+        val invalidAmt = DonationPaymentHelper.validateDonationInput(
+            amountInr = 0.0,
+            donorName = "राम शर्मा",
+            donorPhone = "9876543210",
+            donorEmail = "",
+            anonymous = false,
+            isHindi = false
+        )
+        assertNotNull(invalidAmt)
+
+        // Invalid phone rejected
+        val badPhone = DonationPaymentHelper.validateDonationInput(
+            amountInr = 501.0,
+            donorName = "राम शर्मा",
+            donorPhone = "123",
+            donorEmail = "",
+            anonymous = false,
+            isHindi = false
+        )
+        assertNotNull(badPhone)
+
+        // Invalid email rejected
+        val badEmail = DonationPaymentHelper.validateDonationInput(
+            amountInr = 501.0,
+            donorName = "राम शर्मा",
+            donorPhone = "",
+            donorEmail = "not-an-email",
+            anonymous = false,
+            isHindi = false
+        )
+        assertNotNull(badEmail)
+
+        // Idempotency key deterministic per nonce & safe characters
+        val k1 = DonationPaymentHelper.buildIdempotencyKey("user_1", 501.0, "GAU_SEVA", "nonce-abc")
+        val k2 = DonationPaymentHelper.buildIdempotencyKey("user_1", 501.0, "GAU_SEVA", "nonce-abc")
+        val k3 = DonationPaymentHelper.buildIdempotencyKey("user_1", 501.0, "GAU_SEVA", "nonce-xyz")
+        assertEquals(k1, k2)
+        assertNotEquals(k1, k3)
+    }
+
+    @Test
+    fun `analytics summary counts only unarchived verified donations across total today month year`() {
+        val donations = listOf(
+            Donation(id = "d1", amountInr = 501.0, paymentStatus = "VERIFIED_SUCCESS", dateStr = "2026-12-01"),
+            Donation(id = "d2", amountInr = 1100.0, paymentStatus = "VERIFIED_SUCCESS", dateStr = "2026-12-01"),
+            Donation(id = "d3", amountInr = 251.0, paymentStatus = "VERIFIED_SUCCESS", dateStr = "2026-12-05"),
+            Donation(id = "d4", amountInr = 2100.0, paymentStatus = "VERIFIED_SUCCESS", dateStr = "2026-11-15"),
+            Donation(id = "d5", amountInr = 5000.0, paymentStatus = "VERIFIED_SUCCESS", dateStr = "2025-12-01"),
+            Donation(id = "d6", amountInr = 999.0, paymentStatus = "PENDING_VERIFICATION", dateStr = "2026-12-01"),
+            Donation(id = "d7", amountInr = 777.0, paymentStatus = "FAILED", dateStr = "2026-12-01"),
+            Donation(id = "d8", amountInr = 333.0, paymentStatus = "REFUNDED", dateStr = "2026-12-01"),
+            Donation(id = "d9", amountInr = 10000.0, paymentStatus = "VERIFIED_SUCCESS", dateStr = "2026-12-01", archived = true)
+        )
+
+        val summary = DonationAnalyticsHelper.computeSummary(donations, todayIso = "2026-12-01")
+        assertEquals(8952.0, summary.totalVerifiedInr, 0.01)
+        assertEquals(1601.0, summary.todayVerifiedInr, 0.01)
+        assertEquals(1852.0, summary.monthVerifiedInr, 0.01)
+        assertEquals(3952.0, summary.yearVerifiedInr, 0.01)
+        assertEquals(5, summary.verifiedCount)
+        assertEquals(1, summary.pendingCount)
+        assertEquals(1, summary.failedCount)
+        assertEquals(1, summary.refundedCount)
+    }
+
+    @Test
+    fun `receipt pdf export and whatsapp text strictly lock unverified donations and mask anonymous donors`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        listOf("PENDING_VERIFICATION", "FAILED", "REFUNDED").forEach { lockedStatus ->
+            val unverified = Donation(
+                id = "don_$lockedStatus",
+                donorName = "रमेश पाटीदार",
+                amountInr = 501.0,
+                paymentStatus = lockedStatus,
+                receiptNumber = "JBGS-DON-LOCK"
+            )
+            assertFalse("Receipt must be locked for $lockedStatus", unverified.isReceiptUnlocked())
+            val res = QrAndExportUtils.exportDonationReceiptPdf(context, unverified, AppLanguage.HINDI)
+            assertTrue("PDF generation must fail for $lockedStatus", res.isFailure)
+        }
+
+        val anonVerified = Donation(
+            id = "don_anon_ok",
+            donorName = "सीक्रेट भक्त",
+            donorPhone = "9999988888",
+            donorCity = "इंदौर",
+            anonymous = true,
+            amountInr = 2100.0,
+            paymentMode = "RAZORPAY",
+            paymentId = "pay_LiveTest123",
+            orderId = "order_LiveTest123",
+            paymentStatus = "VERIFIED_SUCCESS",
+            receiptNumber = "JBGS-DON-2026-0001",
+            dateStr = "2026-12-01"
+        )
+        assertTrue(anonVerified.isReceiptUnlocked())
+
+        val waTextHi = QrAndExportUtils.buildDonationReceiptWhatsAppText(anonVerified, AppLanguage.HINDI)
+        assertFalse("Anonymous WhatsApp text must NOT leak real donor name", waTextHi.contains("सीक्रेट भक्त"))
+        assertTrue(waTextHi.contains("गुप्त दाता"))
+        assertTrue(waTextHi.contains("JBGS-DON-2026-0001"))
+
+        val pageBitmap = android.graphics.Bitmap.createBitmap(595, 842, android.graphics.Bitmap.Config.ARGB_8888)
+        val drawnTexts = mutableListOf<String>()
+        val canvas = object : android.graphics.Canvas(pageBitmap) {
+            override fun drawText(text: String, x: Float, y: Float, paint: android.graphics.Paint) {
+                drawnTexts.add(text)
+                super.drawText(text, x, y, paint)
+            }
+        }
+        QrAndExportUtils.drawDonationReceiptOnCanvas(
+            canvas = canvas,
+            pageWidth = 595,
+            pageHeight = 842,
+            context = context,
+            donation = anonVerified,
+            language = AppLanguage.HINDI
+        )
+        val renderedReceipt = drawnTexts.joinToString(" | ")
+        assertTrue("Verified receipt must contain Goshala title", renderedReceipt.contains("जय भोले गौशाला"))
+        assertTrue("Verified receipt must contain receipt number", renderedReceipt.contains("JBGS-DON-2026-0001"))
+        assertTrue("Verified receipt must show anonymous label", renderedReceipt.contains("गुप्त दाता"))
+        assertTrue("Verified receipt must show amount ₹2100", renderedReceipt.contains("₹2100"))
+        assertTrue("Verified receipt must show Payment ID", renderedReceipt.contains("pay_LiveTest123"))
+        assertFalse("Anonymous PDF receipt must NOT leak real donor name", renderedReceipt.contains("सीक्रेट भक्त"))
+        assertFalse("Anonymous PDF receipt must NOT leak donor phone", renderedReceipt.contains("9999988888"))
+        assertFalse("Anonymous PDF receipt must NOT leak donor city", renderedReceipt.contains("इंदौर"))
+    }
+
+    @Test
+    fun `payment gateway repository handles missing auth undeployed 404 merchant config and signature verification`() = runBlocking {
+        val sampleDonation = Donation(
+            donorName = "मोहन पटेल",
+            donorPhone = "9876501234",
+            purpose = "GAU_SEVA",
+            amountInr = 501.0
+        )
+
+        // 1. Missing auth/app check tokens -> AUTH_REQUIRED
+        val unauthedRepo = DonationPaymentGatewayRepository(
+            idTokenProvider = { Result.failure(IllegalStateException("signed out")) },
+            appCheckTokenProvider = { Result.success("appcheck_ok") },
+            httpPostExecutor = { _, _, _ -> error("Should not hit network") }
+        )
+        val unauthedOrder = unauthedRepo.createDonationOrder(
+            baseUrl = DonationPaymentGatewayRepository.DEFAULT_FUNCTIONS_BASE_URL,
+            donation = sampleDonation,
+            idempotencyKey = "idem_1",
+            language = AppLanguage.HINDI
+        )
+        assertFalse(unauthedOrder.ok)
+        assertEquals("AUTH_REQUIRED", unauthedOrder.errorCode)
+
+        // 2. HTTP 404 (undeployed Cloud Function) -> honest failure
+        val undeployedRepo = DonationPaymentGatewayRepository(
+            idTokenProvider = { Result.success("id_tok") },
+            appCheckTokenProvider = { Result.success("appcheck_tok") },
+            httpPostExecutor = { _, _, _ -> DiagnosticHttpResponse(404, "Not Found") }
+        )
+        val notDeployedOrder = undeployedRepo.createDonationOrder(
+            baseUrl = DonationPaymentGatewayRepository.DEFAULT_FUNCTIONS_BASE_URL,
+            donation = sampleDonation,
+            idempotencyKey = "idem_2",
+            language = AppLanguage.HINDI
+        )
+        assertFalse(notDeployedOrder.ok)
+        assertEquals(404, notDeployedOrder.httpStatus)
+
+        // 3. HTTP 412 MERCHANT_NOT_CONFIGURED -> honest error code & no fake orderId
+        val unconfiguredRepo = DonationPaymentGatewayRepository(
+            idTokenProvider = { Result.success("id_tok") },
+            appCheckTokenProvider = { Result.success("appcheck_tok") },
+            httpPostExecutor = { _, _, _ ->
+                DiagnosticHttpResponse(412, """{"ok":false,"code":"MERCHANT_NOT_CONFIGURED","message":"Missing secrets"}""")
+            }
+        )
+        val unconfiguredOrder = unconfiguredRepo.createDonationOrder(
+            baseUrl = DonationPaymentGatewayRepository.DEFAULT_FUNCTIONS_BASE_URL,
+            donation = sampleDonation,
+            idempotencyKey = "idem_3",
+            language = AppLanguage.ENGLISH
+        )
+        assertFalse(unconfiguredOrder.ok)
+        assertEquals("MERCHANT_NOT_CONFIGURED", unconfiguredOrder.errorCode)
+        assertTrue(unconfiguredOrder.orderId.isBlank())
+
+        // 4. Successful server order + signature verification + Admin-only refund guard
+        var lastUrl = ""
+        val workingRepo = DonationPaymentGatewayRepository(
+            idTokenProvider = { Result.success("id_tok") },
+            appCheckTokenProvider = { Result.success("appcheck_tok") },
+            httpPostExecutor = { url, headers, _ ->
+                lastUrl = url
+                assertTrue(headers.containsKey("Authorization"))
+                assertTrue(headers.containsKey("X-Firebase-AppCheck"))
+                when {
+                    url.endsWith("/createDonationOrder") -> DiagnosticHttpResponse(
+                        200,
+                        """{"ok":true,"donationId":"don_123","orderId":"order_rzp_123","razorpayKeyId":"rzp_test_pub","amountPaise":50100,"receiptNumber":"JBGS-DON-99"}"""
+                    )
+                    url.endsWith("/verifyDonationPayment") -> DiagnosticHttpResponse(
+                        200,
+                        """{"ok":true,"verified":true,"paymentStatus":"VERIFIED_SUCCESS","receiptNumber":"JBGS-DON-99","receiptId":"don_123"}"""
+                    )
+                    url.endsWith("/reconcileOrRefundDonation") -> DiagnosticHttpResponse(
+                        200,
+                        """{"ok":true,"paymentStatus":"REFUNDED","receiptNumber":"JBGS-DON-99"}"""
+                    )
+                    else -> DiagnosticHttpResponse(404, "{}")
+                }
+            }
+        )
+
+        val orderOk = workingRepo.createDonationOrder(
+            baseUrl = DonationPaymentGatewayRepository.DEFAULT_FUNCTIONS_BASE_URL,
+            donation = sampleDonation,
+            idempotencyKey = "idem_4",
+            language = AppLanguage.HINDI
+        )
+        assertTrue(orderOk.ok)
+        assertEquals("order_rzp_123", orderOk.orderId)
+        assertEquals(50100L, orderOk.amountPaise)
+        assertTrue(lastUrl.endsWith("/createDonationOrder"))
+
+        val verifyOk = workingRepo.verifyDonationPayment(
+            baseUrl = DonationPaymentGatewayRepository.DEFAULT_FUNCTIONS_BASE_URL,
+            donationId = "don_123",
+            orderId = "order_rzp_123",
+            paymentId = "pay_rzp_123",
+            signature = "sig_valid",
+            language = AppLanguage.HINDI
+        )
+        assertTrue(verifyOk.ok)
+        assertEquals("VERIFIED_SUCCESS", verifyOk.paymentStatus)
+
+        // Non-admin blocked before HTTP call
+        val staffSession = UserSession(uid = "st_1", role = UserRole.STAFF)
+        val blockedRefund = workingRepo.reconcileOrRefundOnServer(
+            baseUrl = DonationPaymentGatewayRepository.DEFAULT_FUNCTIONS_BASE_URL,
+            session = staffSession,
+            donationId = "don_123",
+            action = "MARK_REFUNDED",
+            refundRef = "rfnd_1",
+            reason = "Duplicate",
+            language = AppLanguage.HINDI
+        )
+        assertFalse(blockedRefund.ok)
+        assertEquals(403, blockedRefund.httpStatus)
+        assertEquals("ADMIN_ONLY", blockedRefund.errorCode)
+
+        val adminSession = UserSession(uid = "adm_1", role = UserRole.ADMIN)
+        val adminRefund = workingRepo.reconcileOrRefundOnServer(
+            baseUrl = DonationPaymentGatewayRepository.DEFAULT_FUNCTIONS_BASE_URL,
+            session = adminSession,
+            donationId = "don_123",
+            action = "MARK_REFUNDED",
+            refundRef = "rfnd_1",
+            reason = "Duplicate",
+            language = AppLanguage.HINDI
+        )
+        assertTrue(adminRefund.ok)
+        assertEquals("REFUNDED", adminRefund.paymentStatus)
+    }
+
+    @Test
+    fun `public donation screen supports presets anonymous toggle unconfigured upi notice and strict receipt lock`() {
+        val publicUser = UserSession(
+            uid = "pub_u1",
+            email = "bhakt@example.com",
+            displayName = "गौसेवक भक्त",
+            role = UserRole.PUBLIC
+        )
+        var submittedDonation: Donation? = null
+        val existingDonations = listOf(
+            Donation(
+                id = "don_pending_1",
+                donorUid = "pub_u1",
+                donorName = "रमेश शर्मा",
+                amountInr = 251.0,
+                paymentStatus = "PENDING_VERIFICATION",
+                paymentProviderRef = "UTR123456",
+                receiptNumber = "JBGS-DON-P1",
+                dateStr = "2026-12-01"
+            ),
+            Donation(
+                id = "don_verified_1",
+                donorUid = "pub_u1",
+                donorName = "गीता देवी",
+                amountInr = 1100.0,
+                paymentStatus = "VERIFIED_SUCCESS",
+                paymentMode = "UPI",
+                paymentProviderRef = "UTR998877",
+                receiptNumber = "JBGS-DON-V1",
+                dateStr = "2026-12-01"
+            )
+        )
+
+        composeRule.setContent {
+            GosalaTheme {
+                DonationAndAdoptionScreen(
+                    language = AppLanguage.HINDI,
+                    session = publicUser,
+                    cattleList = emptyList(),
+                    donationsState = DataUiState.Success(existingDonations),
+                    sponsorshipsState = DataUiState.Success(emptyList()),
+                    preselectedCattleForSponsor = null,
+                    onClearPreselectedCattle = {},
+                    onSubmitDonation = { submittedDonation = it },
+                    onVerifyDonation = { _, _ -> },
+                    onSubmitSponsorship = {},
+                    onReviewSponsorship = { _, _ -> },
+                    publicPaymentConfig = PublicPaymentConfig(upiVpa = "")
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Unconfigured UPI shows honest warning (no fake VPA/QR)
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_upi_not_configured"))
+        composeRule.onNodeWithTag("donation_upi_not_configured").assertExists()
+        composeRule.onAllNodesWithTag("donation_upi_qr_image").assertCountEquals(0)
+
+        // Unconfigured Razorpay Gateway remains safely disabled until credentials exist
+        composeRule.onNodeWithTag("donation_mode_RAZORPAY").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("razorpay_disabled_notice").assertExists()
+        composeRule.onNodeWithTag("create_razorpay_order_btn").assertIsNotEnabled()
+        composeRule.onNodeWithTag("donation_mode_UPI").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Choose ₹2,100 preset + enable Anonymous switch + submit
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_preset_2100"))
+        composeRule.onNodeWithTag("donation_preset_2100").performScrollTo().performClick()
+        composeRule.onNodeWithTag("donation_anonymous_switch").performScrollTo().performClick()
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("submit_donation_button"))
+        composeRule.onNodeWithTag("submit_donation_button").performClick()
+        composeRule.waitForIdle()
+
+        val submitted = requireNotNull(submittedDonation)
+        assertEquals(2100.0, submitted.amountInr, 0.01)
+        assertTrue(submitted.anonymous)
+        assertEquals("PENDING_VERIFICATION", submitted.paymentStatus)
+
+        // Pending donation keeps PDF & WhatsApp receipt locked
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_receipt_btn_don_pending_1"))
+        composeRule.onNodeWithTag("donation_receipt_btn_don_pending_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("receipt_locked_notice").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithTag("receipt_pdf_download_btn").assertCountEquals(0)
+        composeRule.onNodeWithText("बंद करें").performClick()
+
+        // Verified donation unlocks PDF & WhatsApp receipt
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_receipt_btn_don_verified_1"))
+        composeRule.onNodeWithTag("donation_receipt_btn_don_verified_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("receipt_pdf_download_btn").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("receipt_whatsapp_share_btn").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("बंद करें").performClick()
+    }
+
+    @Test
+    fun `admin view displays kpi summary upi qr when configured and payment settings dialog`() {
+        val adminUser = UserSession(
+            uid = "admin_1",
+            email = "admin@goshala.org",
+            displayName = "अध्यक्ष जी",
+            role = UserRole.ADMIN
+        )
+        var verifiedCallback: Pair<String, String>? = null
+        var savedConfig: PublicPaymentConfig? = null
+        val donations = listOf(
+            Donation(
+                id = "don_p",
+                donorName = "सुरेश जोशी",
+                amountInr = 501.0,
+                paymentStatus = "PENDING_VERIFICATION",
+                paymentProviderRef = "UTR555111",
+                receiptNumber = "JBGS-DON-P9",
+                dateStr = "2026-12-01"
+            ),
+            Donation(
+                id = "don_v",
+                donorName = "अनीता वर्मा",
+                amountInr = 2100.0,
+                paymentStatus = "VERIFIED_SUCCESS",
+                paymentProviderRef = "pay_123",
+                receiptNumber = "JBGS-DON-V9",
+                dateStr = QrAndExportUtils.todayIso()
+            )
+        )
+
+        composeRule.setContent {
+            GosalaTheme {
+                DonationAndAdoptionScreen(
+                    language = AppLanguage.HINDI,
+                    session = adminUser,
+                    cattleList = emptyList(),
+                    donationsState = DataUiState.Success(donations),
+                    sponsorshipsState = DataUiState.Success(emptyList()),
+                    preselectedCattleForSponsor = null,
+                    onClearPreselectedCattle = {},
+                    onSubmitDonation = {},
+                    onVerifyDonation = { id, status -> verifiedCallback = id to status },
+                    onSubmitSponsorship = {},
+                    onReviewSponsorship = { _, _ -> },
+                    publicPaymentConfig = PublicPaymentConfig(
+                        upiVpa = "goshala.test@sbi",
+                        upiPayeeName = "Jay Bhole Gosala"
+                    ),
+                    onSavePublicPaymentConfig = { savedConfig = it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Admin KPI card + totals visible
+        composeRule.onNodeWithTag("donation_admin_kpi_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("kpi_total_donation").assertTextContains("₹2100", substring = true)
+
+        // UPI QR rendered dynamically when VPA is configured
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_upi_qr_image"))
+        composeRule.onNodeWithTag("donation_upi_qr_image").assertExists()
+
+        // Verify button triggers callback
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_verify_don_p"))
+        composeRule.onNodeWithTag("donation_verify_don_p").performClick()
+        assertEquals("don_p" to "VERIFIED_SUCCESS", verifiedCallback)
+
+        // Payment Config Dialog updates public UPI VPA
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToIndex(0)
+        composeRule.onNodeWithTag("donation_admin_payment_config_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("payment_cfg_upi_vpa").performTextReplacement("newgoshala@icici")
+        composeRule.onNodeWithTag("save_payment_cfg_button").performClick()
+        composeRule.waitForIdle()
+
+        assertNotNull(savedConfig)
+        assertEquals("newgoshala@icici", savedConfig!!.upiVpa)
+    }
+}

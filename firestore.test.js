@@ -2338,4 +2338,130 @@ test("aiVetReports E2E save & re-open: persists reports for two different cows a
   await assertSucceeds(adminDb.collection("aiVetReports").doc("rep_cow_625").delete());
 });
 
+test("Donation Phase 1 security: public cannot forge receipts or SUCCESS payment_transactions, Admin manages payment_config & refunds", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const publicDb = testEnv.authenticatedContext(PUBLIC_UID, {
+    email: PUBLIC_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const otherPublicDb = testEnv.authenticatedContext(OTHER_PUBLIC_UID, {
+    email: "other@example.com",
+    email_verified: true,
+  }).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  // 1. Admin writes payment_config/public -> public & unauthenticated can read, non-admin CANNOT write
+  await assertSucceeds(
+    adminDb.collection("payment_config").doc("public").set({
+      upiVpa: "jaybhole@upi",
+      upiPayeeName: "Jay Bhole Gosala Samiti",
+      razorpayEnabled: false,
+      razorpayKeyId: "",
+      functionsBaseUrl: "https://us-central1-gen-lang-client-0821187064.cloudfunctions.net",
+      updatedBy: ADMIN_UID,
+      updatedAt: pastDate(1500),
+    })
+  );
+  await assertSucceeds(unauthDb.collection("payment_config").doc("public").get());
+  await assertSucceeds(publicDb.collection("payment_config").doc("public").get());
+  await assertFails(
+    publicDb.collection("payment_config").doc("public").set({
+      upiVpa: "hacker@upi",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // 2. Public user creates PENDING transaction, CANNOT create SUCCESS transaction or forge receipt
+  await assertSucceeds(
+    publicDb.collection("payment_transactions").doc("tx_pub_1").set({
+      payerUid: PUBLIC_UID,
+      entityType: "DONATION",
+      entityId: "don_pub_1",
+      amountInr: 1100,
+      paymentMode: "UPI",
+      status: "PENDING",
+      idempotencyKey: "idem_pub_1100",
+      paymentProviderRef: "UTR-777",
+      createdAt: pastDate(1200),
+      updatedAt: pastDate(1200),
+    })
+  );
+  await assertFails(
+    publicDb.collection("payment_transactions").doc("tx_fake_success").set({
+      payerUid: PUBLIC_UID,
+      entityType: "DONATION",
+      entityId: "don_pub_1",
+      amountInr: 1100,
+      paymentMode: "UPI",
+      status: "SUCCESS",
+      createdAt: pastDate(1200),
+      updatedAt: pastDate(1200),
+    })
+  );
+  await assertFails(otherPublicDb.collection("payment_transactions").doc("tx_pub_1").get());
+  await assertFails(adminDb.collection("payment_transactions").doc("tx_pub_1").delete());
+
+  // 3. Public user CANNOT create or modify donation_receipts; Admin CAN issue receipt and donor CAN read own receipt
+  await assertFails(
+    publicDb.collection("donation_receipts").doc("don_pub_1").set({
+      receiptNumber: "JBGS-RCPT-FAKE",
+      donationId: "don_pub_1",
+      donorUid: PUBLIC_UID,
+      donorName: "Fake",
+      anonymous: false,
+      amountInr: 1100,
+      purpose: "GAU_SEVA",
+      paymentMode: "UPI",
+      dateStr: "2026-12-01",
+      issuedAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("donation_receipts").doc("don_pub_1").set({
+      receiptNumber: "JBGS-RCPT-20261201-OK",
+      donationId: "don_pub_1",
+      donorUid: PUBLIC_UID,
+      donorName: "गुप्त दाता / Anonymous Donor",
+      actualDonorName: "राम भक्त",
+      anonymous: true,
+      amountInr: 1100,
+      purpose: "GAU_SEVA",
+      paymentMode: "UPI",
+      dateStr: "2026-12-01",
+      verifiedBy: ADMIN_UID,
+      issuedAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(publicDb.collection("donation_receipts").doc("don_pub_1").get());
+  await assertFails(otherPublicDb.collection("donation_receipts").doc("don_pub_1").get());
+  await assertFails(adminDb.collection("donation_receipts").doc("don_pub_1").delete());
+
+  // 4. Admin can mark a donation REFUNDED
+  await assertSucceeds(
+    adminDb.collection("donations").doc("don_refund_1").set({
+      donorUid: PUBLIC_UID,
+      donorName: "राम भक्त",
+      donorPhone: "9876543210",
+      donorEmail: "bhakt@example.com",
+      anonymous: true,
+      purpose: "GAU_SEVA",
+      amountInr: 501,
+      paymentMode: "RAZORPAY",
+      paymentProviderRef: "pay_123",
+      paymentStatus: "REFUNDED",
+      refundStatus: "PROCESSED",
+      refundRef: "rfnd_123",
+      receiptNumber: "JBGS-RCPT-501",
+      dateStr: "2026-12-01",
+      recordedBy: ADMIN_UID,
+      createdAt: pastDate(900),
+      updatedAt: pastDate(500),
+    })
+  );
+});
+
+
 

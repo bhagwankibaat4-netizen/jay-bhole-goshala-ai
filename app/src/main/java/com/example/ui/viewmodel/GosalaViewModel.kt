@@ -8,6 +8,8 @@ import com.example.core.AppLanguage
 import com.example.core.QrAndExportUtils
 import com.example.core.friendlyHindiError
 import com.example.data.model.*
+import com.example.data.repository.DonationPaymentGatewayRepository
+import com.example.data.repository.GatewayOrderResult
 import com.example.data.repository.GosalaRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -22,7 +24,8 @@ sealed interface DataUiState<out T> {
 
 class GosalaViewModel(
     private val repository: GosalaRepository,
-    val session: UserSession
+    val session: UserSession,
+    private val gatewayRepository: DonationPaymentGatewayRepository = DonationPaymentGatewayRepository()
 ) : ViewModel() {
 
     private val _toastMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -30,6 +33,9 @@ class GosalaViewModel(
 
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
+
+    private val _activeGatewayOrder = MutableStateFlow<GatewayOrderResult?>(null)
+    val activeGatewayOrder: StateFlow<GatewayOrderResult?> = _activeGatewayOrder.asStateFlow()
 
     private fun <T> Flow<List<T>>.toUiStateFlow(tag: String): StateFlow<DataUiState<List<T>>> =
         map<List<T>, DataUiState<List<T>>> { DataUiState.Success(it) }
@@ -90,6 +96,13 @@ class GosalaViewModel(
 
     val compostState: StateFlow<DataUiState<List<CompostBatch>>> =
         repository.observeCompostBatches(session).toUiStateFlow("compostBatches")
+
+    val publicPaymentConfig: StateFlow<PublicPaymentConfig> = repository.observePublicPaymentConfig()
+        .catch { err ->
+            if (err is CancellationException) throw err
+            Log.w(TAG, "Public payment config notice", err)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), PublicPaymentConfig())
 
     val donationsState: StateFlow<DataUiState<List<Donation>>> =
         repository.observeDonations(session).toUiStateFlow("donations")
@@ -459,9 +472,71 @@ class GosalaViewModel(
         }
     }
 
+    fun clearActiveGatewayOrder() {
+        _activeGatewayOrder.value = null
+    }
+
+    fun createOnlineDonationOrder(donation: Donation, idempotencyKey: String, language: AppLanguage) {
+        if (_isSubmitting.value) return
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            try {
+                val baseUrl = publicPaymentConfig.value.functionsBaseUrl
+                val result = gatewayRepository.createDonationOrder(baseUrl, donation, idempotencyKey, language)
+                _activeGatewayOrder.value = result
+                _toastMessage.tryEmit(result.message)
+            } finally {
+                _isSubmitting.value = false
+            }
+        }
+    }
+
+    fun verifyOnlineDonationPayment(
+        donationId: String,
+        orderId: String,
+        paymentId: String,
+        signature: String,
+        language: AppLanguage
+    ) {
+        if (_isSubmitting.value) return
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            try {
+                val baseUrl = publicPaymentConfig.value.functionsBaseUrl
+                val res = gatewayRepository.verifyDonationPayment(
+                    baseUrl = baseUrl,
+                    donationId = donationId,
+                    orderId = orderId,
+                    paymentId = paymentId,
+                    signature = signature,
+                    language = language
+                )
+                if (res.ok) {
+                    _activeGatewayOrder.value = null
+                    syncSummarySnapshotIfPermitted()
+                }
+                _toastMessage.tryEmit(res.message)
+            } finally {
+                _isSubmitting.value = false
+            }
+        }
+    }
+
     fun verifyDonation(donationId: String, status: String, language: AppLanguage) {
         runMutation(language, "दान स्थिति अपडेट हुई।", "Donation status updated.") {
             repository.verifyDonation(session, donationId, status)
+        }
+    }
+
+    fun refundDonation(donation: Donation, refundRef: String, reason: String, language: AppLanguage) {
+        runMutation(language, "रिफंड स्थिति दर्ज व ऑडिट लॉग अपडेट हुई।", "Refund recorded and audited.") {
+            repository.refundDonation(session, donation, refundRef, reason)
+        }
+    }
+
+    fun savePublicPaymentConfig(config: PublicPaymentConfig, language: AppLanguage) {
+        runMutation(language, "UPI / पेमेंट सेटिंग्स सुरक्षित की गईं।", "Payment settings saved.") {
+            repository.savePublicPaymentConfig(session, config)
         }
     }
 
@@ -472,7 +547,7 @@ class GosalaViewModel(
     }
 
     fun deleteDonation(donationId: String, language: AppLanguage) {
-        runMutation(language, "दान प्रविष्टि हटाई गई।", "Donation deleted.") {
+        runMutation(language, "दान प्रविष्टि हटाई गई (ऑडिट लॉग सुरक्षित)।", "Donation deleted with Audit Log.") {
             repository.deleteDonation(session, donationId)
         }
     }

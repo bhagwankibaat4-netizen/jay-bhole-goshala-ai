@@ -456,12 +456,17 @@ fun isAppCheckTokenError(throwable: Throwable?): Boolean {
             chainText.contains("id token") ||
             chainText.contains("session expired") ||
             chainText.contains("login required")
-    if (isExplicitApiOrUserAuthError && !chainText.contains("app check") && !chainText.contains("appcheck")) {
+    if (isExplicitApiOrUserAuthError &&
+        !chainText.contains("app check") &&
+        !chainText.contains("appcheck") &&
+        !chainText.contains("recaptcha")
+    ) {
         return false
     }
 
     return chainText.contains("app check") ||
         chainText.contains("appcheck") ||
+        chainText.contains("recaptcha") ||
         chainText.contains("attestation") ||
         chainText.contains("too many attempts") ||
         chainText.contains("firebase app check token is invalid") ||
