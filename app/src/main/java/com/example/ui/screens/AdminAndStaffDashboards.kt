@@ -13,7 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,7 +59,9 @@ fun AdminDashboardScreen(
     products: List<GoshalaProduct> = emptyList(),
     adminDiagnosticState: AdminAiDiagnosticUiState = AdminAiDiagnosticUiState.Idle,
     onRunAdminAiTest: () -> Unit = {},
-    onClearAdminAiTest: () -> Unit = {}
+    onClearAdminAiTest: () -> Unit = {},
+    publicPaymentConfig: PublicPaymentConfig = PublicPaymentConfig(),
+    onSavePublicPaymentConfig: (PublicPaymentConfig) -> Unit = {}
 ) {
     val today = QrAndExportUtils.todayIso()
     val cowCount = cattle.count { it.category == "COW" }
@@ -341,6 +343,100 @@ fun AdminDashboardScreen(
                 onRunTest = onRunAdminAiTest,
                 onClearResult = onClearAdminAiTest
             )
+        }
+
+        // 4C. Official UPI & Razorpay Payment Configuration Card (Admin Only)
+        item(key = "admin_payment_gateway_status") {
+            var showAdminPayConfig by remember { mutableStateOf(false) }
+            val hasUpi = publicPaymentConfig.hasConfiguredUpi()
+            val hasRzp = publicPaymentConfig.hasConfiguredRazorpay()
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_payment_status_card"),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (hasUpi) SoftGreenTint else SoftGoldTint
+                )
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.QrCode2, contentDescription = null, tint = ForestGreen)
+                            Text(
+                                text = str(language, "UPI व पेमेंट गेटवे स्थिति", "UPI & Payment Gateway Status"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ForestGreen
+                            )
+                        }
+                        Button(
+                            onClick = { showAdminPayConfig = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                            modifier = Modifier.testTag("admin_open_payment_config_btn")
+                        ) {
+                            Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(str(language, "सेट करें", "Configure"))
+                        }
+                    }
+                    Text(
+                        text = if (hasUpi) {
+                            str(
+                                language,
+                                "आधिकारिक UPI ID: ${publicPaymentConfig.upiVpa} (${publicPaymentConfig.upiPayeeName})",
+                                "Official UPI ID: ${publicPaymentConfig.upiVpa} (${publicPaymentConfig.upiPayeeName})"
+                            )
+                        } else {
+                            str(
+                                language,
+                                "UPI ID अभी सेट नहीं है — दानकर्ता UPI से भुगतान नहीं कर पाएंगे।",
+                                "UPI ID is NOT configured yet — donors cannot pay via UPI until set."
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (hasUpi) ForestGreen else Saffron,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = when {
+                            hasRzp && publicPaymentConfig.isTestRazorpayMode() -> str(
+                                language,
+                                "Razorpay गेटवे: सक्रिय (Test Mode — ${publicPaymentConfig.razorpayKeyId})",
+                                "Razorpay Gateway: Active (Test Mode — ${publicPaymentConfig.razorpayKeyId})"
+                            )
+                            hasRzp -> str(
+                                language,
+                                "Razorpay गेटवे: सक्रिय (Live Mode — ${publicPaymentConfig.razorpayKeyId})",
+                                "Razorpay Gateway: Active (Live Mode — ${publicPaymentConfig.razorpayKeyId})"
+                            )
+                            else -> str(
+                                language,
+                                "Razorpay गेटवे: सुरक्षित रूप से बंद (Public Key + Secret Manager प्रतीक्षारत)",
+                                "Razorpay Gateway: Safely Disabled (Public Key & Secret Manager pending)"
+                            )
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DarkText
+                    )
+                }
+            }
+            if (showAdminPayConfig) {
+                AdminPaymentConfigDialog(
+                    language = language,
+                    publicPaymentConfig = publicPaymentConfig,
+                    onSavePublicPaymentConfig = onSavePublicPaymentConfig,
+                    onDismiss = { showAdminPayConfig = false }
+                )
+            }
         }
 
         if (cattle.isNotEmpty()) {

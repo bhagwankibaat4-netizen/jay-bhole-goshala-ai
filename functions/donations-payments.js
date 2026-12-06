@@ -88,6 +88,10 @@ function sanitizeDonationInput(body) {
   const paymentMode = ['UPI', 'RAZORPAY', 'CASH', 'ONLINE'].includes(rawMode) ? rawMode : 'RAZORPAY';
   const paymentProviderRef =
     typeof safe.paymentProviderRef === 'string' ? safe.paymentProviderRef.trim().slice(0, 120) : '';
+  const cashReceiverName =
+    typeof safe.cashReceiverName === 'string' ? safe.cashReceiverName.trim().slice(0, 100) : '';
+  const manualReceiptNumber =
+    typeof safe.manualReceiptNumber === 'string' ? safe.manualReceiptNumber.trim().slice(0, 60) : '';
   const idempotencyKey =
     typeof safe.idempotencyKey === 'string' ? safe.idempotencyKey.trim().slice(0, 120) : '';
 
@@ -122,6 +126,8 @@ function sanitizeDonationInput(body) {
       purpose,
       paymentMode,
       paymentProviderRef,
+      cashReceiverName,
+      manualReceiptNumber,
       idempotencyKey
     }
   };
@@ -386,13 +392,15 @@ function createFirestorePaymentStore(firestoreDb, FieldValue) {
       orderId = '',
       failureReason = 'Payment failed',
       actorUid = 'SYSTEM',
-      actorName = 'Payment Gateway'
+      actorName = 'Payment Gateway',
+      actorRole = ''
     }) {
       const donRef = firestoreDb.collection('donations').doc(donationId);
       const donSnap = await donRef.get();
       if (!donSnap.exists) return null;
       const existing = donSnap.data() || {};
       const now = serverNow();
+      const resolvedActorRole = actorRole || (actorUid === 'RAZORPAY_WEBHOOK' ? 'SYSTEM' : 'ADMIN');
 
       const batch = firestoreDb.batch();
       batch.update(donRef, {
@@ -422,7 +430,7 @@ function createFirestorePaymentStore(firestoreDb, FieldValue) {
       batch.set(auditRef, {
         actorUid,
         actorName,
-        actorRole: actorUid === 'RAZORPAY_WEBHOOK' ? 'SYSTEM' : 'ADMIN',
+        actorRole: resolvedActorRole,
         action: 'PAYMENT_FAILED',
         module: 'donations',
         entityId: donationId,
@@ -743,8 +751,12 @@ function verifyDonationPaymentHandler(deps = {}) {
     const orderId = String(body.razorpay_order_id || body.orderId || '').trim();
     const paymentId = String(body.razorpay_payment_id || body.paymentId || '').trim();
     const signature = String(body.razorpay_signature || body.signature || '').trim();
+    const paymentFailedFlag = body.paymentFailed === true;
+    const failureReason = String(body.failureReason || 'Cancelled or failed during Razorpay Checkout')
+      .trim()
+      .slice(0, 240);
 
-    if (!donationId || !orderId || !paymentId || !signature) {
+    if (!donationId || (!paymentFailedFlag && (!orderId || !paymentId || !signature))) {
       return sendJson(res, 400, {
         ok: false,
         error: 'missing_verification_fields',
@@ -763,7 +775,7 @@ function verifyDonationPaymentHandler(deps = {}) {
         messageHi: 'यह दान रिकॉर्ड आपके खाते से संबंधित नहीं है।'
       });
     }
-    if (existingDonation.orderId && existingDonation.orderId !== orderId) {
+    if (existingDonation.orderId && orderId && existingDonation.orderId !== orderId) {
       return sendJson(res, 400, {
         ok: false,
         error: 'order_id_mismatch',
@@ -771,8 +783,8 @@ function verifyDonationPaymentHandler(deps = {}) {
       });
     }
 
-    // Already verified idempotently?
-    if (existingDonation.paymentStatus === 'VERIFIED_SUCCESS' && existingDonation.paymentId === paymentId) {
+    // Already verified idempotently? Never overwrite verified payment with a client failure report!
+    if (existingDonation.paymentStatus === 'VERIFIED_SUCCESS' && (paymentFailedFlag || existingDonation.paymentId === paymentId)) {
       return sendJson(res, 200, {
         ok: true,
         verified: true,
@@ -782,6 +794,28 @@ function verifyDonationPaymentHandler(deps = {}) {
         receiptId: donationId,
         receiptNumber: existingDonation.receiptNumber,
         messageHi: 'भुगतान पहले से सत्यापित है। डिजिटल रसीद तैयार है।'
+      });
+    }
+
+    if (paymentFailedFlag) {
+      await store.markDonationFailed({
+        donationId,
+        orderId: orderId || existingDonation.orderId || '',
+        paymentId,
+        failureReason,
+        actorUid: authCheck.uid,
+        actorName: authCheck.name || 'Donor Checkout',
+        actorRole: 'PUBLIC'
+      });
+      return sendJson(res, 200, {
+        ok: false,
+        verified: false,
+        error: 'PAYMENT_FAILED',
+        paymentStatus: 'FAILED',
+        donationId,
+        receiptNumber: existingDonation.receiptNumber || '',
+        messageHi: 'ऑनलाइन भुगतान पूर्ण नहीं हुआ (असफल / रद्द दर्ज)। आप पुनः प्रयास कर सकते हैं।',
+        messageEn: 'Online payment did not complete and was recorded as FAILED. You can retry.'
       });
     }
 
@@ -1009,7 +1043,30 @@ function createSubmitUpiOrManualDonationHandler(deps = {}) {
 
     const receiptNumber = buildReceiptNumber('JBGS-RCPT');
     const safeMode = d.paymentMode === 'CASH' ? 'CASH' : 'UPI';
-    const ref = d.paymentProviderRef || `${safeMode}_PENDING`;
+    const rawRef = d.paymentProviderRef || d.manualReceiptNumber || '';
+    const invalidPlaceholders = new Set(['MANUAL_PENDING', 'UPI_PENDING_UTR', 'CASH_PENDING', 'PENDING']);
+
+    if (safeMode === 'UPI') {
+      if (!rawRef || invalidPlaceholders.has(rawRef.toUpperCase()) || !/^[A-Za-z0-9._-]{6,60}$/.test(rawRef)) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: 'missing_upi_utr',
+          messageHi: 'UPI भुगतान के बाद 6+ अक्षरों/अंकों की मान्य UTR / ट्रांजेक्शन संदर्भ संख्या दर्ज करें।',
+          messageEn: 'Please enter a valid 6+ character UPI UTR / Transaction Reference.'
+        });
+      }
+    } else if (safeMode === 'CASH') {
+      if (!rawRef || rawRef.length < 2 || !d.cashReceiverName || d.cashReceiverName.length < 2) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: 'missing_cash_details',
+          messageHi: 'नकद दान के लिए मैन्युअल रसीद संख्या और प्राप्तकर्ता का नाम आवश्यक है।',
+          messageEn: 'Manual receipt number and cash receiver name are required for Cash donations.'
+        });
+      }
+    }
+
+    const ref = rawRef;
 
     // CRITICAL: Static UPI QR & Manual submissions NEVER auto-verify!
     const created = await store.createPendingDonationAndTransaction({
@@ -1024,6 +1081,7 @@ function createSubmitUpiOrManualDonationHandler(deps = {}) {
         amountInr: d.amountInr,
         paymentMode: safeMode,
         paymentProviderRef: ref,
+        cashReceiverName: safeMode === 'CASH' ? d.cashReceiverName : '',
         orderId: '',
         paymentId: '',
         idempotencyKey: d.idempotencyKey,

@@ -1623,18 +1623,28 @@ class GosalaRepository(
         if (session.role != UserRole.ADMIN) {
             return Result.failure(SecurityException("भुगतान सेटिंग्स केवल Admin बदल सकते हैं।"))
         }
-        val cleanVpa = config.upiVpa.trim()
-        if (cleanVpa.isNotBlank() && !cleanVpa.contains("@")) {
-            return Result.failure(IllegalArgumentException("मान्य UPI ID (उदा. goshala@upi) दर्ज करें।"))
+        val normalized = config.copy(
+            upiVpa = config.upiVpa.trim(),
+            upiPayeeName = config.upiPayeeName.trim().ifBlank { "Jay Bhole Gosala Samiti" },
+            razorpayKeyId = config.razorpayKeyId.trim(),
+            functionsBaseUrl = config.functionsBaseUrl.trim()
+        )
+        if (normalized.upiVpa.isNotBlank() && !normalized.isValidUpiVpa()) {
+            return Result.failure(IllegalArgumentException("मान्य आधिकारिक UPI ID (उदा. goshala@sbi) दर्ज करें।"))
+        }
+        if (normalized.razorpayEnabled && !normalized.isValidRazorpayKeyId()) {
+            return Result.failure(IllegalArgumentException("Razorpay सक्रिय करने से पहले मान्य Public Key ID (rzp_test_... या rzp_live_...) दर्ज करें।"))
         }
         return safeWrite("payment_config/public", OperationType.UPDATE) {
-            db.collection("payment_config").document("public").set(config.toSaveMap()).await()
+            db.collection("payment_config").document("public")
+                .set(normalized.toSaveMap(updatedByUid = session.uid))
+                .await()
             logAudit(
                 session = session,
                 action = "UPDATE",
                 module = "donations",
                 entityId = "payment_config_public",
-                summary = "Updated UPI/Razorpay config (upiSet=${cleanVpa.isNotBlank()}, razorpay=${config.razorpayEnabled})"
+                summary = "Updated UPI/Razorpay config (upiSet=${normalized.upiVpa.isNotBlank()}, razorpay=${normalized.razorpayEnabled})"
             )
         }
     }
@@ -1662,6 +1672,23 @@ class GosalaRepository(
         if (!donation.amountInr.isFinite() || donation.amountInr < 1.0) {
             return Result.failure(IllegalArgumentException("मान्य दान राशि (कम से कम ₹1) दर्ज करें।"))
         }
+        val safeMode = donation.paymentMode.trim().uppercase()
+            .takeIf { it in Donation.ALL_PAYMENT_MODES } ?: "UPI"
+        if (safeMode == "UPI") {
+            val utrErr = DonationPaymentHelper.validateUpiUtr(donation.paymentProviderRef, isHindi = true)
+            if (utrErr != null) {
+                return Result.failure(IllegalArgumentException(utrErr))
+            }
+        } else if (safeMode == "CASH") {
+            val cashErr = DonationPaymentHelper.validateCashDonationInput(
+                manualReceiptRef = donation.paymentProviderRef,
+                receiverName = donation.cashReceiverName,
+                isHindi = true
+            )
+            if (cashErr != null) {
+                return Result.failure(IllegalArgumentException(cashErr))
+            }
+        }
         val cleanKey = donation.idempotencyKey.trim()
             .replace(Regex("[^A-Za-z0-9_-]"), "")
             .take(64)
@@ -1674,10 +1701,8 @@ class GosalaRepository(
         val receipt = donation.receiptNumber.ifBlank {
             "JBGS-RCPT-${System.currentTimeMillis().toString().takeLast(6)}"
         }
-        // CRITICAL SECURITY & PAYMENT INTEGRITY: Never mark an unverified/Static-UPI payment as successful!
+        // CRITICAL SECURITY & PAYMENT INTEGRITY: Never mark an unverified/Static-UPI/Cash payment as successful!
         val safeStatus = "PENDING_VERIFICATION"
-        val safeMode = donation.paymentMode.trim().uppercase()
-            .takeIf { it in Donation.ALL_PAYMENT_MODES } ?: "UPI"
         val safeDonorName = if (donation.anonymous) {
             "गुप्त दाता / Anonymous Donor"
         } else {
@@ -1687,9 +1712,8 @@ class GosalaRepository(
             return Result.failure(IllegalArgumentException("दानदाता का नाम दर्ज करें या गुप्त दान चुनें।"))
         }
         val today = QrAndExportUtils.todayIso()
-        val finalRef = donation.paymentProviderRef.trim().ifBlank {
-            if (safeMode == "CASH") "CASH_PENDING" else "UPI_PENDING_UTR"
-        }.take(120)
+        val finalRef = donation.paymentProviderRef.trim().take(120)
+        val safeCashReceiver = if (safeMode == "CASH") donation.cashReceiverName.trim().take(100) else ""
 
         return safeWrite(docRef.path, OperationType.CREATE) {
             if (cleanKey.isNotBlank()) {
@@ -1708,6 +1732,7 @@ class GosalaRepository(
                 amountInr = donation.amountInr.coerceIn(1.0, 100_000_000.0),
                 paymentMode = safeMode,
                 paymentProviderRef = finalRef,
+                cashReceiverName = safeCashReceiver,
                 paymentStatus = safeStatus,
                 transactionStatus = "PENDING",
                 reconciliationStatus = "PENDING",
@@ -1739,7 +1764,10 @@ class GosalaRepository(
                 targetRole = "ADMIN",
                 category = "DONATION",
                 title = "नया दान सत्यापन हेतु: ₹${payload.amountInr.toInt()}",
-                message = "दाता: $safeDonorName | माध्यम: $safeMode | रसीद: $receipt"
+                message = buildString {
+                    append("दाता: $safeDonorName | माध्यम: $safeMode | संदर्भ: ${finalRef.ifBlank { receipt }}")
+                    if (safeCashReceiver.isNotBlank()) append(" | प्राप्तकर्ता: $safeCashReceiver")
+                }
             )
             logAudit(session, "CREATE", "donations", docRef.id, "Donation ₹${payload.amountInr} ($safeMode / $safeStatus)")
         }
@@ -1756,6 +1784,9 @@ class GosalaRepository(
         }
         val safeStatus = newStatus.trim().uppercase().takeIf { it in Donation.ALL_STATUSES }
             ?: return Result.failure(IllegalArgumentException("अमान्य भुगतान स्थिति: $newStatus"))
+        if (safeStatus == "REFUNDED" && session.role != UserRole.ADMIN) {
+            return Result.failure(SecurityException("रिफंड स्थिति केवल Admin दर्ज कर सकते हैं।"))
+        }
         val reconStatus = when (safeStatus) {
             "VERIFIED_SUCCESS" -> "ADMIN_VERIFIED"
             "FAILED" -> "FAILED"
@@ -1888,7 +1919,8 @@ class GosalaRepository(
                     "purpose" to donation.purpose.trim().ifBlank { "GAU_SEVA" }.take(100),
                     "amountInr" to donation.amountInr.coerceIn(1.0, 100000000.0),
                     "paymentMode" to donation.paymentMode.trim().ifBlank { "UPI" }.take(30),
-                    "paymentProviderRef" to donation.paymentProviderRef.trim().ifBlank { "MANUAL_PENDING" }.take(120),
+                    "paymentProviderRef" to donation.paymentProviderRef.trim().take(120),
+                    "cashReceiverName" to donation.cashReceiverName.trim().take(100),
                     "paymentStatus" to donation.paymentStatus,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )

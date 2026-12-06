@@ -505,3 +505,144 @@ test('reconcileOrRefundDonation: strictly Admin-only and logs Audit entries for 
   assert.equal(store.donations.get(seeded.donationId).paymentStatus, 'REFUNDED');
   assert.ok(store.audits.some((a) => a.action === 'REFUND' && a.entityId === seeded.donationId));
 });
+
+test('submitUpiOrManualDonation: rejects missing/placeholder UPI UTR and requires receipt + cashReceiverName for CASH', async () => {
+  const store = createInMemoryPaymentStore();
+  const handler = createSubmitUpiOrManualDonationHandler({
+    verifyIdTokenFn: async () => ({ uid: 'public_77' }),
+    verifyAppCheckFn: async () => ({ appId: 'app-1' }),
+    store
+  });
+
+  // 1. Blank / placeholder UPI UTR rejected with HTTP 400
+  for (const badRef of ['', 'MANUAL_PENDING', '123']) {
+    const resBadUpi = createMockRes();
+    await handler(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer user-tok', 'x-firebase-appcheck': 'eyJ.app.check' },
+        body: {
+          amountInr: 501,
+          donorName: 'सुरेश कुमार',
+          paymentMode: 'UPI',
+          paymentProviderRef: badRef,
+          idempotencyKey: `bad_upi_${badRef || 'empty'}`
+        }
+      },
+      resBadUpi
+    );
+    assert.equal(resBadUpi.statusCode, 400);
+    assert.equal(resBadUpi.body.error, 'missing_upi_utr');
+  }
+
+  // 2. CASH missing receiver name rejected with HTTP 400
+  const resBadCash = createMockRes();
+  await handler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer user-tok', 'x-firebase-appcheck': 'eyJ.app.check' },
+      body: {
+        amountInr: 1100,
+        donorName: 'मुकेश यादव',
+        paymentMode: 'CASH',
+        paymentProviderRef: 'REC-901',
+        cashReceiverName: '',
+        idempotencyKey: 'bad_cash_1'
+      }
+    },
+    resBadCash
+  );
+  assert.equal(resBadCash.statusCode, 400);
+  assert.equal(resBadCash.body.error, 'missing_cash_details');
+
+  // 3. Valid CASH with manual receipt & cashReceiverName saved as PENDING_VERIFICATION
+  const resOkCash = createMockRes();
+  await handler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer user-tok', 'x-firebase-appcheck': 'eyJ.app.check' },
+      body: {
+        amountInr: 1100,
+        donorName: 'मुकेश यादव',
+        paymentMode: 'CASH',
+        manualReceiptNumber: 'REC-901',
+        cashReceiverName: 'गौशाला कार्यालय मुनीम',
+        idempotencyKey: 'ok_cash_1'
+      }
+    },
+    resOkCash
+  );
+  assert.equal(resOkCash.statusCode, 200);
+  assert.equal(resOkCash.body.paymentStatus, 'PENDING_VERIFICATION');
+  assert.equal(store.donations.get(resOkCash.body.donationId).cashReceiverName, 'गौशाला कार्यालय मुनीम');
+});
+
+test('verifyDonationPayment: records client paymentFailed as FAILED and protects already VERIFIED_SUCCESS donations', async () => {
+  const store = createInMemoryPaymentStore();
+  const pending = await store.createPendingDonationAndTransaction({
+    donationData: {
+      donorUid: 'donor_u1',
+      donorName: 'राजेश शर्मा',
+      amountInr: 501,
+      paymentMode: 'RAZORPAY',
+      orderId: 'order_fail_501',
+      paymentStatus: 'PENDING_VERIFICATION',
+      receiptNumber: 'JBGS-DON-FAIL1'
+    },
+    transactionData: { amountInr: 501, status: 'PENDING', orderId: 'order_fail_501' }
+  });
+
+  const handler = verifyDonationPaymentHandler({
+    verifyIdTokenFn: async () => ({ uid: 'donor_u1', name: 'राजेश शर्मा' }),
+    verifyAppCheckFn: async () => ({ appId: 'app-1' }),
+    getRazorpayKeySecret: () => 'rzp_test_secret',
+    store
+  });
+
+  const resFail = createMockRes();
+  await handler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer tok', 'x-firebase-appcheck': 'eyJ.app.check' },
+      body: {
+        donationId: pending.donationId,
+        orderId: 'order_fail_501',
+        paymentFailed: true,
+        failureReason: 'BAD_REQUEST_ERROR: Payment cancelled by donor'
+      }
+    },
+    resFail
+  );
+  assert.equal(resFail.statusCode, 200);
+  assert.equal(resFail.body.paymentStatus, 'FAILED');
+  assert.equal(store.donations.get(pending.donationId).paymentStatus, 'FAILED');
+  assert.ok(store.audits.some((a) => a.action === 'PAYMENT_FAILED' && a.entityId === pending.donationId));
+
+  // Verify an already VERIFIED_SUCCESS donation is NOT downgraded by paymentFailed=true
+  await store.markDonationVerifiedAndIssueReceipt({
+    donationId: pending.donationId,
+    paymentId: 'pay_locked_99',
+    orderId: 'order_fail_501',
+    paymentMode: 'RAZORPAY',
+    actorUid: 'RAZORPAY_WEBHOOK',
+    actorName: 'Webhook'
+  });
+  const resProtect = createMockRes();
+  await handler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer tok', 'x-firebase-appcheck': 'eyJ.app.check' },
+      body: {
+        donationId: pending.donationId,
+        orderId: 'order_fail_501',
+        paymentFailed: true,
+        failureReason: 'Late cancel ping'
+      }
+    },
+    resProtect
+  );
+  assert.equal(resProtect.statusCode, 200);
+  assert.equal(resProtect.body.verified, true);
+  assert.equal(store.donations.get(pending.donationId).paymentStatus, 'VERIFIED_SUCCESS');
+});
+

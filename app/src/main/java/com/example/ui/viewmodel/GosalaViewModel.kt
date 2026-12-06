@@ -522,9 +522,31 @@ class GosalaViewModel(
         }
     }
 
-    fun verifyDonation(donationId: String, status: String, language: AppLanguage) {
+    fun reportOnlineDonationFailure(
+        donationId: String,
+        orderId: String,
+        paymentId: String = "",
+        failureReason: String,
+        language: AppLanguage
+    ) {
+        _activeGatewayOrder.value = null
+        viewModelScope.launch {
+            val baseUrl = publicPaymentConfig.value.functionsBaseUrl
+            val res = gatewayRepository.reportPaymentFailure(
+                baseUrl = baseUrl,
+                donationId = donationId,
+                orderId = orderId,
+                paymentId = paymentId,
+                failureReason = failureReason,
+                language = language
+            )
+            _toastMessage.tryEmit(res.message)
+        }
+    }
+
+    fun verifyDonation(donationId: String, status: String, language: AppLanguage, reason: String = "") {
         runMutation(language, "दान स्थिति अपडेट हुई।", "Donation status updated.") {
-            repository.verifyDonation(session, donationId, status)
+            repository.verifyDonation(session, donationId, status, reason)
         }
     }
 

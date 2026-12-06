@@ -672,3 +672,80 @@ test('Phase 1 Online Donation: Routing (/donate), presets, anonymous masking, UP
   }
   assert.equal(/rzp_live_[A-Za-z0-9]{10,}|RAZORPAY_KEY_SECRET/.test(appJs), false);
 });
+
+test('Web Donation Checkout & Auth/AppCheck Banner: supports tr ref, auth states, Razorpay options & verification', async () => {
+  // 1. UPI tr transaction reference appended & placeholder refs blocked
+  const upiWithTr = app.buildWebUpiUri('jbgs@sbi', 'Jay Bhole Gosala', 501, 'GAU_SEVA', 'JBGS998877');
+  assert.ok(upiWithTr.includes('&tr=JBGS998877'));
+  assert.ok(
+    app.validateWebDonationForm({ amountInr: 501, donorName: 'राम', paymentMode: 'UPI', paymentProviderRef: 'MANUAL_PENDING' }, 'hi'),
+    'Placeholder UTR must be rejected'
+  );
+
+  // 2. Auth + App Check banner state variations
+  const signedOutBanner = app.buildDonateAuthAndAppCheckBannerState(null, { initialized: false }, 'hi');
+  assert.equal(signedOutBanner.signedIn, false);
+  assert.equal(signedOutBanner.showSignInBtn, true);
+  assert.equal(signedOutBanner.showSignOutBtn, false);
+
+  const warnBanner = app.buildDonateAuthAndAppCheckBannerState(
+    { uid: 'u1', email: 'bhakt@example.com' },
+    { initialized: false, lastError: 'missing_web_recaptcha_site_key' },
+    'en'
+  );
+  assert.equal(warnBanner.signedIn, true);
+  assert.equal(warnBanner.appCheckReady, false);
+  assert.equal(warnBanner.tone, 'warn');
+  assert.equal(warnBanner.showSignOutBtn, true);
+
+  const readyBanner = app.buildDonateAuthAndAppCheckBannerState(
+    { uid: 'u1', email: 'bhakt@example.com' },
+    { initialized: true },
+    'hi'
+  );
+  assert.equal(readyBanner.signedIn, true);
+  assert.equal(readyBanner.appCheckReady, true);
+  assert.equal(readyBanner.tone, 'ready');
+
+  // 3. Razorpay Checkout options builder
+  const rzpOpts = app.buildRazorpayCheckoutOptions({
+    orderData: { orderId: 'order_123', razorpayKeyId: 'rzp_test_key123', amountPaise: 50100 },
+    donor: { donorName: 'मोहन', donorPhone: '9876543210', donorEmail: 'm@example.com' },
+    purpose: 'GREEN_FODDER'
+  });
+  assert.equal(rzpOpts.key, 'rzp_test_key123');
+  assert.equal(rzpOpts.order_id, 'order_123');
+  assert.equal(rzpOpts.amount, 50100);
+  assert.equal(rzpOpts.currency, 'INR');
+
+  // 4. Web verification attaches Authorization + X-Firebase-AppCheck headers and handles VERIFIED_SUCCESS
+  let capturedAuth = '';
+  let capturedAc = '';
+  const verifyRes = await app.verifyWebRazorpayPayment(
+    { donationId: 'don_1', orderId: 'order_123', paymentId: 'pay_123', signature: 'sig_abc' },
+    'https://us-central1-gen-lang-client-0821187064.cloudfunctions.net',
+    async (_url, opts) => {
+      capturedAuth = opts.headers.Authorization;
+      capturedAc = opts.headers['X-Firebase-AppCheck'];
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          verified: true,
+          paymentStatus: 'VERIFIED_SUCCESS',
+          receiptNumber: 'JBGS-DON-11'
+        })
+      };
+    },
+    {
+      idToken: 'firebase-id-tok',
+      appCheckToken: 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhYyJ9.sig1234567890'
+    }
+  );
+  assert.equal(verifyRes.ok, true);
+  assert.equal(capturedAuth, 'Bearer firebase-id-tok');
+  assert.ok(capturedAc.startsWith('eyJ'));
+  assert.equal(verifyRes.data.paymentStatus, 'VERIFIED_SUCCESS');
+});
+

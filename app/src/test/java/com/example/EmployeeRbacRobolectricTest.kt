@@ -319,7 +319,8 @@ class EmployeeRbacRobolectricTest {
                     onVerifyDonation = { _, _ -> },
                     onSubmitSponsorship = {},
                     onReviewSponsorship = { _, _ -> },
-                    onDeleteDonation = { deletedDonationId = it }
+                    onDeleteDonation = { deletedDonationId = it },
+                    publicPaymentConfig = PublicPaymentConfig(upiVpa = "goshala.test@sbi")
                 )
             }
         }

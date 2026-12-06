@@ -319,7 +319,7 @@ class DonationModuleRobolectricTest {
     }
 
     @Test
-    fun `public donation screen supports presets anonymous toggle unconfigured upi notice and strict receipt lock`() {
+    fun `public donation screen blocks unconfigured upi supports cash receiver receipt lock and unlocks verified receipt`() {
         val publicUser = UserSession(
             uid = "pub_u1",
             email = "bhakt@example.com",
@@ -371,23 +371,31 @@ class DonationModuleRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        // Unconfigured UPI shows honest warning (no fake VPA/QR)
+        // Unconfigured UPI shows honest warning, blocks UPI submit, hides QR & UTR input
         composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_upi_not_configured"))
         composeRule.onNodeWithTag("donation_upi_not_configured").assertExists()
         composeRule.onAllNodesWithTag("donation_upi_qr_image").assertCountEquals(0)
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_upi_submit_blocked_notice"))
+        composeRule.onNodeWithTag("donation_upi_submit_blocked_notice").assertExists()
+        composeRule.onAllNodesWithTag("submit_donation_button").assertCountEquals(0)
 
         // Unconfigured Razorpay Gateway remains safely disabled until credentials exist
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_mode_RAZORPAY"))
         composeRule.onNodeWithTag("donation_mode_RAZORPAY").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("razorpay_disabled_notice").assertExists()
         composeRule.onNodeWithTag("create_razorpay_order_btn").assertIsNotEnabled()
-        composeRule.onNodeWithTag("donation_mode_UPI").performScrollTo().performClick()
-        composeRule.waitForIdle()
 
-        // Choose ₹2,100 preset + enable Anonymous switch + submit
+        // Switch to CASH mode: Choose ₹2,100 preset + Anonymous + Manual Receipt + Cash Receiver Name
+        composeRule.onNodeWithTag("donation_mode_CASH").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_preset_2100"))
         composeRule.onNodeWithTag("donation_preset_2100").performScrollTo().performClick()
         composeRule.onNodeWithTag("donation_anonymous_switch").performScrollTo().performClick()
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_ref_input"))
+        composeRule.onNodeWithTag("donation_ref_input").performTextInput("REC-402")
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_cash_receiver_input"))
+        composeRule.onNodeWithTag("donation_cash_receiver_input").performTextInput("गौशाला कार्यालय")
         composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("submit_donation_button"))
         composeRule.onNodeWithTag("submit_donation_button").performClick()
         composeRule.waitForIdle()
@@ -395,6 +403,9 @@ class DonationModuleRobolectricTest {
         val submitted = requireNotNull(submittedDonation)
         assertEquals(2100.0, submitted.amountInr, 0.01)
         assertTrue(submitted.anonymous)
+        assertEquals("CASH", submitted.paymentMode)
+        assertEquals("REC-402", submitted.paymentProviderRef)
+        assertEquals("गौशाला कार्यालय", submitted.cashReceiverName)
         assertEquals("PENDING_VERIFICATION", submitted.paymentStatus)
 
         // Pending donation keeps PDF & WhatsApp receipt locked
@@ -415,7 +426,7 @@ class DonationModuleRobolectricTest {
     }
 
     @Test
-    fun `admin view displays kpi summary upi qr when configured and payment settings dialog`() {
+    fun `admin view displays kpi summary configured upi qr enforces utr and validates razorpay test mode settings`() {
         val adminUser = UserSession(
             uid = "admin_1",
             email = "admin@goshala.org",
@@ -424,6 +435,7 @@ class DonationModuleRobolectricTest {
         )
         var verifiedCallback: Pair<String, String>? = null
         var savedConfig: PublicPaymentConfig? = null
+        var submittedUpiDonation: Donation? = null
         val donations = listOf(
             Donation(
                 id = "don_p",
@@ -455,7 +467,7 @@ class DonationModuleRobolectricTest {
                     sponsorshipsState = DataUiState.Success(emptyList()),
                     preselectedCattleForSponsor = null,
                     onClearPreselectedCattle = {},
-                    onSubmitDonation = {},
+                    onSubmitDonation = { submittedUpiDonation = it },
                     onVerifyDonation = { id, status -> verifiedCallback = id to status },
                     onSubmitSponsorship = {},
                     onReviewSponsorship = { _, _ -> },
@@ -473,24 +485,116 @@ class DonationModuleRobolectricTest {
         composeRule.onNodeWithTag("donation_admin_kpi_card").assertIsDisplayed()
         composeRule.onNodeWithTag("kpi_total_donation").assertTextContains("₹2100", substring = true)
 
-        // UPI QR rendered dynamically when VPA is configured
+        // UPI QR rendered dynamically when VPA is configured & blank UTR rejected
         composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_upi_qr_image"))
         composeRule.onNodeWithTag("donation_upi_qr_image").assertExists()
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("submit_donation_button"))
+        composeRule.onNodeWithTag("submit_donation_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertNull("Blank UTR must NOT submit UPI donation", submittedUpiDonation)
+        composeRule.onNodeWithTag("donation_form_error").performScrollTo().assertExists()
+
+        // Valid UTR submits UPI donation cleanly
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_ref_input"))
+        composeRule.onNodeWithTag("donation_ref_input").performTextInput("432198765432")
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("submit_donation_button"))
+        composeRule.onNodeWithTag("submit_donation_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals("432198765432", submittedUpiDonation?.paymentProviderRef)
 
         // Verify button triggers callback
         composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_verify_don_p"))
         composeRule.onNodeWithTag("donation_verify_don_p").performClick()
         assertEquals("don_p" to "VERIFIED_SUCCESS", verifiedCallback)
 
-        // Payment Config Dialog updates public UPI VPA
+        // Payment Config Dialog updates public UPI VPA and validates Razorpay Test Key
         composeRule.onNodeWithTag("donations_lazy_list").performScrollToIndex(0)
         composeRule.onNodeWithTag("donation_admin_payment_config_btn").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("payment_cfg_upi_vpa").performTextReplacement("newgoshala@icici")
+        composeRule.onNodeWithTag("payment_cfg_rzp_switch").performScrollTo().performClick()
+        composeRule.onNodeWithTag("payment_cfg_rzp_key").performScrollTo().performTextReplacement("rzp_test_998877aabb")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("payment_cfg_rzp_mode_badge").performScrollTo().assertTextContains("Test Mode", substring = true)
         composeRule.onNodeWithTag("save_payment_cfg_button").performClick()
         composeRule.waitForIdle()
 
-        assertNotNull(savedConfig)
-        assertEquals("newgoshala@icici", savedConfig!!.upiVpa)
+        val cfg = requireNotNull(savedConfig)
+        assertEquals("newgoshala@icici", cfg.upiVpa)
+        assertTrue(cfg.razorpayEnabled)
+        assertEquals("rzp_test_998877aabb", cfg.razorpayKeyId)
+        assertTrue(cfg.isTestRazorpayMode())
+    }
+
+    @Test
+    fun `upi uri helper payment failure reporter and admin dashboard payment card work properly`() = runBlocking {
+        // 1. Build UPI Intent with tr= transaction reference & reject invalid VPA
+        assertEquals("", DonationPaymentHelper.buildUpiPaymentUri("invalid_vpa", "Gosala", 501.0, "Seva"))
+        val upiUri = DonationPaymentHelper.buildUpiPaymentUri(
+            upiVpa = "jbgs@sbi",
+            payeeName = "Jay Bhole Gosala",
+            amountInr = 501.0,
+            transactionNote = "Gau Seva",
+            transactionRef = "JBGS12345"
+        )
+        assertTrue(upiUri.startsWith("upi://pay?pa=jbgs%40sbi"))
+        assertTrue(upiUri.contains("tr=JBGS12345"))
+
+        // 2. Payment gateway repository reports paymentFailed=true cleanly
+        var capturedBody = ""
+        val repo = DonationPaymentGatewayRepository(
+            idTokenProvider = { Result.success("id_tok") },
+            appCheckTokenProvider = { Result.success("appcheck_tok") },
+            httpPostExecutor = { _, _, body ->
+                capturedBody = body
+                DiagnosticHttpResponse(200, """{"ok":false,"paymentStatus":"FAILED","messageHi":"असफल दर्ज"}""")
+            }
+        )
+        val failRes = repo.reportPaymentFailure(
+            baseUrl = DonationPaymentGatewayRepository.DEFAULT_FUNCTIONS_BASE_URL,
+            donationId = "don_fail_1",
+            orderId = "order_fail_1",
+            failureReason = "Donor cancelled checkout",
+            language = AppLanguage.HINDI
+        )
+        assertFalse(failRes.ok)
+        assertEquals("FAILED", failRes.paymentStatus)
+        assertTrue(capturedBody.contains("\"paymentFailed\":true"))
+
+        // 3. AdminDashboardScreen exposes UPI & Payment Gateway status card + opens config dialog
+        var dashboardSavedCfg: PublicPaymentConfig? = null
+        val adminSession = UserSession(uid = "adm_dash", displayName = "Admin", role = UserRole.ADMIN)
+        composeRule.setContent {
+            GosalaTheme {
+                com.example.ui.screens.AdminDashboardScreen(
+                    language = AppLanguage.HINDI,
+                    session = adminSession,
+                    cattle = emptyList(),
+                    health = emptyList(),
+                    feedLogs = emptyList(),
+                    staffAccounts = emptyList(),
+                    finance = emptyList(),
+                    donations = emptyList(),
+                    sponsorships = emptyList(),
+                    compost = emptyList(),
+                    onNavigate = {},
+                    onQuickAddCattle = {},
+                    onQuickAddFeed = {},
+                    onQuickAddExpense = {},
+                    publicPaymentConfig = PublicPaymentConfig(upiVpa = ""),
+                    onSavePublicPaymentConfig = { dashboardSavedCfg = it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("admin_dashboard_root").performScrollToNode(hasTestTag("admin_payment_status_card"))
+        composeRule.onNodeWithTag("admin_payment_status_card").assertExists()
+        composeRule.onNodeWithTag("admin_open_payment_config_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("payment_cfg_upi_vpa").performTextReplacement("goshala@sbi")
+        composeRule.onNodeWithTag("save_payment_cfg_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals("goshala@sbi", dashboardSavedCfg?.upiVpa)
     }
 }
+

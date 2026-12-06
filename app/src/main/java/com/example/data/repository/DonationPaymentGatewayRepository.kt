@@ -177,6 +177,54 @@ class DonationPaymentGatewayRepository(
         )
     }
 
+    suspend fun reportPaymentFailure(
+        baseUrl: String,
+        donationId: String,
+        orderId: String,
+        paymentId: String = "",
+        failureReason: String,
+        language: AppLanguage
+    ): GatewayVerifyResult = withContext(Dispatchers.IO) {
+        val cleanBase = normalizeFunctionsBaseUrl(baseUrl)
+        val payload = JSONObject().apply {
+            put("donationId", donationId)
+            put("orderId", orderId)
+            if (paymentId.isNotBlank()) put("paymentId", paymentId)
+            put("paymentFailed", true)
+            put("failureReason", failureReason.trim().take(240))
+        }.toString()
+
+        val resp = callAuthedFunction("$cleanBase/verifyDonationPayment", payload)
+            ?: return@withContext GatewayVerifyResult(
+                ok = false,
+                httpStatus = 401,
+                errorCode = "AUTH_REQUIRED",
+                message = if (language == AppLanguage.HINDI) {
+                    "असफल भुगतान स्थिति दर्ज करने के लिए लॉगिन आवश्यक है।"
+                } else {
+                    "Sign-in required to record failed payment attempt."
+                }
+            )
+
+        val json = runCatching { JSONObject(resp.body) }.getOrNull()
+        val paymentStatus = json?.optString("paymentStatus").orEmpty().ifBlank { "FAILED" }
+        GatewayVerifyResult(
+            ok = false,
+            httpStatus = resp.statusCode,
+            errorCode = extractErrorCode(json).ifBlank { "PAYMENT_FAILED" },
+            message = extractLocalizedMessage(json, language).ifBlank {
+                if (language == AppLanguage.HINDI) {
+                    "ऑनलाइन भुगतान पूरा नहीं हो सका। आप पुनः प्रयास कर सकते हैं।"
+                } else {
+                    "Online payment was not completed. You may retry."
+                }
+            },
+            paymentStatus = paymentStatus,
+            receiptNumber = json?.optString("receiptNumber").orEmpty(),
+            receiptId = json?.optString("receiptId").orEmpty()
+        )
+    }
+
     suspend fun reconcileOrRefundOnServer(
         baseUrl: String,
         session: UserSession,

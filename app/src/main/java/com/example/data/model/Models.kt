@@ -622,6 +622,7 @@ data class Donation(
     val refundRef: String = "",
     val refundReason: String = "",
     val failureReason: String = "",
+    val cashReceiverName: String = "",
     val archived: Boolean = false
 ) {
     fun isReceiptUnlocked(): Boolean = paymentStatus == "VERIFIED_SUCCESS"
@@ -656,6 +657,7 @@ data class Donation(
         if (refundRef.isNotBlank()) put("refundRef", refundRef)
         if (refundReason.isNotBlank()) put("refundReason", refundReason)
         if (failureReason.isNotBlank()) put("failureReason", failureReason)
+        if (cashReceiverName.isNotBlank()) put("cashReceiverName", cashReceiverName)
         put("archived", archived)
         put("createdAt", FieldValue.serverTimestamp())
         put("updatedAt", FieldValue.serverTimestamp())
@@ -1064,21 +1066,38 @@ data class PublicPaymentConfig(
     val functionsBaseUrl: String = "https://us-central1-gen-lang-client-0821187064.cloudfunctions.net",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    fun hasConfiguredUpi(): Boolean = upiVpa.trim().contains("@") && upiVpa.trim().length >= 5
+    fun isValidUpiVpa(): Boolean = UPI_VPA_REGEX.matches(upiVpa.trim())
 
-    fun hasConfiguredRazorpay(): Boolean = razorpayEnabled && razorpayKeyId.trim().startsWith("rzp_")
+    fun hasConfiguredUpi(): Boolean = isValidUpiVpa()
 
-    fun toSaveMap(): Map<String, Any> = mapOf(
-        "upiVpa" to upiVpa.trim().take(120),
-        "upiPayeeName" to upiPayeeName.trim().ifBlank { "Jay Bhole Gosala Samiti" }.take(100),
-        "razorpayEnabled" to razorpayEnabled,
-        "razorpayKeyId" to razorpayKeyId.trim().take(80),
-        "functionsBaseUrl" to functionsBaseUrl.trim()
-            .ifBlank { "https://us-central1-gen-lang-client-0821187064.cloudfunctions.net" }
-            .trimEnd('/')
-            .take(250),
-        "updatedAt" to FieldValue.serverTimestamp()
-    )
+    fun isValidRazorpayKeyId(): Boolean = RZP_KEY_REGEX.matches(razorpayKeyId.trim())
+
+    fun isTestRazorpayMode(): Boolean = razorpayKeyId.trim().startsWith("rzp_test_")
+
+    fun hasConfiguredRazorpay(): Boolean = razorpayEnabled && isValidRazorpayKeyId()
+
+    fun toSaveMap(updatedByUid: String = ""): Map<String, Any> = buildMap {
+        put("upiVpa", upiVpa.trim().take(120))
+        put("upiPayeeName", upiPayeeName.trim().ifBlank { "Jay Bhole Gosala Samiti" }.take(100))
+        put("razorpayEnabled", razorpayEnabled)
+        put("razorpayKeyId", razorpayKeyId.trim().take(80))
+        put(
+            "functionsBaseUrl",
+            functionsBaseUrl.trim()
+                .ifBlank { "https://us-central1-gen-lang-client-0821187064.cloudfunctions.net" }
+                .trimEnd('/')
+                .take(250)
+        )
+        if (updatedByUid.isNotBlank()) {
+            put("updatedBy", updatedByUid.trim().take(128))
+        }
+        put("updatedAt", FieldValue.serverTimestamp())
+    }
+
+    companion object {
+        val UPI_VPA_REGEX = Regex("^[A-Za-z0-9._-]{2,64}@[A-Za-z0-9]{2,32}$")
+        val RZP_KEY_REGEX = Regex("^rzp_(test|live)_[A-Za-z0-9]{6,}$")
+    }
 }
 
 data class DonationSummaryMetrics(
@@ -1135,6 +1154,9 @@ object DonationAnalyticsHelper {
 }
 
 object DonationPaymentHelper {
+    private val UTR_REGEX = Regex("^[A-Za-z0-9._-]{6,60}$")
+    private val PLACEHOLDER_REFS = setOf("MANUAL_PENDING", "UPI_PENDING_UTR", "CASH_PENDING", "PENDING")
+
     fun buildUpiPaymentUri(
         upiVpa: String,
         payeeName: String,
@@ -1143,7 +1165,7 @@ object DonationPaymentHelper {
         transactionRef: String = ""
     ): String {
         val cleanVpa = upiVpa.trim()
-        if (!cleanVpa.contains("@") || amountInr < 1.0) return ""
+        if (!PublicPaymentConfig.UPI_VPA_REGEX.matches(cleanVpa) || !amountInr.isFinite() || amountInr < 1.0) return ""
         val cleanPayee = payeeName.trim().ifBlank { "Jay Bhole Gosala Samiti" }
         val amtStr = if (amountInr % 1.0 == 0.0) amountInr.toLong().toString() else String.format(java.util.Locale.US, "%.2f", amountInr)
         val note = transactionNote.trim().ifBlank { "Gau Seva Donation" }.take(60)
@@ -1189,6 +1211,56 @@ object DonationPaymentHelper {
             return if (isHindi) "कृपया मान्य ईमेल पता दर्ज करें।" else "Please enter a valid email address."
         }
         return null
+    }
+
+    fun validateUpiUtr(utr: String, isHindi: Boolean): String? {
+        val clean = utr.trim()
+        if (clean.isBlank() || clean.uppercase() in PLACEHOLDER_REFS || !UTR_REGEX.matches(clean)) {
+            return if (isHindi) {
+                "UPI भुगतान करने के बाद 6+ अक्षरों/अंकों की मान्य UTR / ट्रांजेक्शन संदर्भ संख्या दर्ज करें।"
+            } else {
+                "Please enter a valid 6+ character UPI UTR / Transaction Reference after completing payment."
+            }
+        }
+        return null
+    }
+
+    fun validateCashDonationInput(
+        manualReceiptRef: String,
+        receiverName: String,
+        isHindi: Boolean
+    ): String? {
+        val cleanReceipt = manualReceiptRef.trim()
+        if (cleanReceipt.length < 2 || cleanReceipt.uppercase() in PLACEHOLDER_REFS) {
+            return if (isHindi) {
+                "कृपया कार्यालय की मैन्युअल रसीद संख्या दर्ज करें।"
+            } else {
+                "Please enter the manual office receipt number."
+            }
+        }
+        if (receiverName.trim().length < 2) {
+            return if (isHindi) {
+                "कृपया नकद राशि प्राप्तकर्ता का नाम दर्ज करें।"
+            } else {
+                "Please enter the cash receiver's name."
+            }
+        }
+        return null
+    }
+
+    fun statusLabel(status: String, isHindi: Boolean): String = when (status) {
+        "PENDING_VERIFICATION" -> if (isHindi) "सत्यापन लंबित" else "Pending"
+        "VERIFIED_SUCCESS" -> if (isHindi) "सत्यापित सफल" else "Verified"
+        "FAILED" -> if (isHindi) "असफल" else "Failed"
+        "REFUNDED" -> if (isHindi) "रिफंड" else "Refunded"
+        else -> status
+    }
+
+    fun modeLabel(mode: String, isHindi: Boolean): String = when (mode.uppercase()) {
+        "UPI" -> if (isHindi) "UPI / QR" else "UPI / QR"
+        "RAZORPAY" -> if (isHindi) "Razorpay ऑनलाइन" else "Razorpay"
+        "CASH" -> if (isHindi) "नकद / कार्यालय" else "Cash / Office"
+        else -> mode
     }
 }
 

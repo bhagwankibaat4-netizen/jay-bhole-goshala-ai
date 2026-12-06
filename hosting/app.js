@@ -1204,19 +1204,23 @@
   var DONATION_PRESET_AMOUNTS = [51, 101, 251, 501, 1100, 2100];
   var DEFAULT_FUNCTIONS_BASE_URL = 'https://us-central1-' + FIREBASE_PROJECT_ID + '.cloudfunctions.net';
 
-  function buildWebUpiUri(upiVpa, payeeName, amountInr, purpose) {
+  function buildWebUpiUri(upiVpa, payeeName, amountInr, purpose, transactionRef) {
     var vpa = String(upiVpa || '').trim();
     var amt = Number(amountInr || 0);
     if (!vpa || vpa.indexOf('@') === -1 || !isFinite(amt) || amt < 1) return '';
     var pn = String(payeeName || 'Jay Bhole Gosala Samiti').trim();
     var note = 'Jay Bhole Gosala ' + String(purpose || 'GAU_SEVA').trim();
-    return (
+    var uri =
       'upi://pay?pa=' + encodeURIComponent(vpa) +
       '&pn=' + encodeURIComponent(pn) +
       '&am=' + encodeURIComponent(String(Math.round(amt * 100) / 100)) +
       '&cu=INR' +
-      '&tn=' + encodeURIComponent(note.slice(0, 60))
-    );
+      '&tn=' + encodeURIComponent(note.slice(0, 60));
+    var tr = String(transactionRef || '').trim();
+    if (tr) {
+      uri += '&tr=' + encodeURIComponent(tr.slice(0, 35));
+    }
+    return uri;
   }
 
   function validateWebDonationForm(input, lang) {
@@ -1243,10 +1247,14 @@
     if (email && (email.indexOf('@') === -1 || email.indexOf('.') === -1)) {
       return isEn ? 'Please enter a valid email address.' : 'कृपया मान्य ईमेल पता दर्ज करें।';
     }
-    if (data.paymentMode === 'UPI' && !String(data.paymentProviderRef || '').trim()) {
-      return isEn
-        ? 'Please enter your UPI UTR / Transaction Reference after paying.'
-        : 'भुगतान के बाद कृपया UPI UTR / ट्रांजेक्शन संदर्भ संख्या दर्ज करें।';
+    if (data.paymentMode === 'UPI') {
+      var ref = String(data.paymentProviderRef || '').trim();
+      var isPlaceholder = /^(MANUAL_PENDING|UPI_PENDING_UTR|CASH_PENDING|PENDING)$/i.test(ref);
+      if (!ref || ref.length < 5 || isPlaceholder) {
+        return isEn
+          ? 'Please enter a valid UPI UTR / Transaction Reference after paying.'
+          : 'भुगतान के बाद कृपया मान्य UPI UTR / ट्रांजेक्शन संदर्भ संख्या दर्ज करें।';
+      }
     }
     return null;
   }
@@ -1411,6 +1419,98 @@
     }
   }
 
+  async function verifyWebRazorpayPayment(payload, functionsBaseUrl, fetchImpl, options) {
+    var fetcher = fetchImpl || (typeof fetch === 'function' ? fetch : null);
+    if (!fetcher) return { ok: false, status: 0, code: 'FETCH_UNAVAILABLE', message: 'Network unavailable' };
+    var cleanBase = String(functionsBaseUrl || DEFAULT_FUNCTIONS_BASE_URL).trim().replace(/\/+$/, '');
+    var endpoint = cleanBase + '/verifyDonationPayment';
+    var opts = options || {};
+    var lang = opts.lang === 'en' ? 'en' : 'hi';
+    var getAcToken = typeof opts.refreshAppCheckToken === 'function'
+      ? function (force) {
+          return force ? opts.refreshAppCheckToken() : (typeof opts.appCheckToken === 'string' ? Promise.resolve(opts.appCheckToken) : getWebAppCheckToken(false));
+        }
+      : function (force) {
+          return !force && typeof opts.appCheckToken === 'string' ? Promise.resolve(opts.appCheckToken) : getWebAppCheckToken(force);
+        };
+    var getAuthToken = typeof opts.getIdToken === 'function'
+      ? opts.getIdToken
+      : function (force) {
+          return !force && typeof opts.idToken === 'string' ? Promise.resolve(opts.idToken) : getWebAuthIdToken(force);
+        };
+
+    try {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        var acToken = await getAcToken(attempt > 0);
+        var idToken = await getAuthToken(attempt > 0);
+        var headers = buildFirestoreRequestHeaders({ 'Content-Type': 'application/json' }, acToken);
+        if (idToken) headers.Authorization = 'Bearer ' + idToken;
+
+        var res = await fetcher(endpoint, {
+          method: 'POST',
+          headers: headers,
+          body: JSON.stringify(payload || {}),
+          cache: 'no-store'
+        });
+        var data = {};
+        try {
+          data = await res.json();
+        } catch (_) {
+          data = {};
+        }
+
+        if (res.status === 401 && attempt === 0) {
+          continue;
+        }
+
+        var localizedMsg = lang === 'en'
+          ? String(data.messageEn || data.message || data.messageHi || '')
+          : String(data.messageHi || data.message || data.messageEn || '');
+
+        var verified = Boolean(res.ok && (data.verified === true || (data.ok !== false && data.paymentStatus === 'VERIFIED_SUCCESS')));
+        return {
+          ok: verified,
+          status: res.status,
+          code: String(data.code || data.error || ''),
+          message: localizedMsg,
+          data: data
+        };
+      }
+      return { ok: false, status: 401, code: 'AUTH_REQUIRED', message: 'Authentication required' };
+    } catch (err) {
+      return {
+        ok: false,
+        status: 0,
+        code: 'NETWORK_ERROR',
+        message: err && err.message ? String(err.message) : 'Network failure'
+      };
+    }
+  }
+
+  function buildRazorpayCheckoutOptions(params) {
+    var p = params || {};
+    var orderData = p.orderData || {};
+    var donor = p.donor || {};
+    return {
+      key: String(orderData.razorpayKeyId || p.razorpayKeyId || '').trim(),
+      amount: Number(orderData.amountPaise || 0),
+      currency: 'INR',
+      name: 'Jay Bhole Gosala Samiti',
+      description: 'Gau Seva Donation (' + String(p.purpose || 'GAU_SEVA') + ')',
+      order_id: String(orderData.orderId || '').trim(),
+      prefill: {
+        name: String(donor.donorName || '').trim(),
+        email: String(donor.donorEmail || '').trim(),
+        contact: String(donor.donorPhone || '').trim()
+      },
+      theme: { color: '#124B32' },
+      handler: typeof p.onSuccess === 'function' ? p.onSuccess : function () {},
+      modal: {
+        ondismiss: typeof p.onDismiss === 'function' ? p.onDismiss : function () {}
+      }
+    };
+  }
+
   // Export helpers for Node unit tests
   var helpers = {
     FIREBASE_PROJECT_ID: FIREBASE_PROJECT_ID,
@@ -1451,7 +1551,9 @@
     parsePublicPaymentConfigDoc: parsePublicPaymentConfigDoc,
     isWebRazorpayConfigured: isWebRazorpayConfigured,
     fetchPublicPaymentConfigFromFirestore: fetchPublicPaymentConfigFromFirestore,
-    submitWebDonationToServer: submitWebDonationToServer
+    submitWebDonationToServer: submitWebDonationToServer,
+    verifyWebRazorpayPayment: verifyWebRazorpayPayment,
+    buildRazorpayCheckoutOptions: buildRazorpayCheckoutOptions
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -1474,6 +1576,7 @@
     paymentConfig: parsePublicPaymentConfigDoc(null),
     donateMode: 'UPI',
     donateSubmitting: false,
+    donateClientNonce: 'JBGS' + Date.now().toString(36).toUpperCase().slice(-8),
     donateReceipt: null,
     donatePending: null
   };
@@ -1790,35 +1893,66 @@
     setText('rcptPrintBtn', dict.rcptPrintBtn);
     setText('rcptWhatsappBtn', dict.rcptWhatsappBtn);
 
+    var banner = buildDonateAuthAndAppCheckBannerState(webAuthState.user, webAppCheckState, state.lang);
+    var authBannerEl = el('donAuthBanner');
+    if (authBannerEl) {
+      authBannerEl.classList.toggle('don-auth-ready', banner.tone === 'ready');
+      authBannerEl.classList.toggle('don-auth-warn', banner.tone !== 'ready');
+      setText('donAuthStatusTitle', banner.title);
+      setText('donAuthStatusMsg', banner.message);
+      if (el('donGoogleSignInBtn')) {
+        el('donGoogleSignInBtn').classList.toggle('hidden', !banner.showSignInBtn);
+        el('donGoogleSignInBtn').textContent = banner.signInBtnText;
+      }
+      if (el('donSignOutBtn')) {
+        el('donSignOutBtn').classList.toggle('hidden', !banner.showSignOutBtn);
+        el('donSignOutBtn').textContent = banner.signOutBtnText;
+      }
+    }
+
     var isRazorpay = state.donateMode === 'RAZORPAY';
     var cfg = state.paymentConfig || {};
     var razorpayReady = isWebRazorpayConfigured(cfg);
+    var amt = Number((el('donAmountInput') && el('donAmountInput').value) || 0);
+    var purpose = (el('donPurposeSelect') && el('donPurposeSelect').value) || 'GAU_SEVA';
+    var hasUpi = Boolean(cfg.upiVpa && cfg.upiVpa.indexOf('@') !== -1);
+
     if (el('donModeUpiBtn')) el('donModeUpiBtn').classList.toggle('active', !isRazorpay);
     if (el('donModeRazorpayBtn')) el('donModeRazorpayBtn').classList.toggle('active', isRazorpay);
     if (el('donUpiPanel')) el('donUpiPanel').classList.toggle('hidden', isRazorpay);
     if (el('donRazorpayPanel')) el('donRazorpayPanel').classList.toggle('hidden', !isRazorpay);
-    if (el('donSubmitBtn')) el('donSubmitBtn').disabled = isRazorpay && !razorpayReady;
-    if (isRazorpay && !razorpayReady) {
-      setText(
-        'donRazorpayNotice',
-        state.lang === 'en'
-          ? 'Razorpay Online Gateway is safely disabled until merchant credentials and server secrets are configured. Please use UPI or the Goshala app meanwhile.'
-          : 'ऑनलाइन पेमेंट गेटवे (Razorpay) अभी मर्चेंट Credentials मिलने तक सुरक्षित रूप से बंद (Disabled) है। कृपया UPI या ऐप माध्यम का उपयोग करें।'
-      );
-      setText('donSubmitText', state.lang === 'en' ? 'Gateway Disabled (Credentials Pending)' : 'पेमेंट गेटवे निष्क्रिय (Credentials प्रतीक्षारत)');
+    if (el('donSubmitBtn')) {
+      el('donSubmitBtn').disabled = isRazorpay ? !razorpayReady : !hasUpi;
+    }
+    if (isRazorpay) {
+      if (!razorpayReady) {
+        setText(
+          'donRazorpayNotice',
+          state.lang === 'en'
+            ? 'Razorpay Online Gateway is safely disabled until merchant credentials and server secrets are configured. Please use UPI or the Goshala app meanwhile.'
+            : 'ऑनलाइन पेमेंट गेटवे (Razorpay) अभी मर्चेंट Credentials मिलने तक सुरक्षित रूप से बंद (Disabled) है। कृपया UPI या ऐप माध्यम का उपयोग करें।'
+        );
+        setText('donSubmitText', state.lang === 'en' ? 'Gateway Disabled (Credentials Pending)' : 'पेमेंट गेटवे निष्क्रिय (Credentials प्रतीक्षारत)');
+      } else {
+        var modeTag = String(cfg.razorpayKeyId || '').indexOf('rzp_test_') === 0
+          ? (state.lang === 'en' ? ' [Test Mode]' : ' [Test मोड]')
+          : (state.lang === 'en' ? ' [Live Mode]' : ' [Live मोड]');
+        setText('donRazorpayNotice', dict.donRazorpayNotice + modeTag);
+        setText('donSubmitText', dict.donSubmitRazorpayText);
+      }
+    } else if (!hasUpi) {
+      setText('donSubmitText', state.lang === 'en' ? 'Official UPI ID Not Configured Yet' : 'आधिकारिक UPI ID अभी सेट नहीं है');
     } else {
-      setText('donRazorpayNotice', dict.donRazorpayNotice);
-      setText('donSubmitText', isRazorpay ? dict.donSubmitRazorpayText : dict.donSubmitText);
+      setText('donSubmitText', dict.donSubmitText);
     }
 
-    var amt = Number((el('donAmountInput') && el('donAmountInput').value) || 0);
-    var purpose = (el('donPurposeSelect') && el('donPurposeSelect').value) || 'GAU_SEVA';
-    var hasUpi = Boolean(cfg.upiVpa && cfg.upiVpa.indexOf('@') !== -1);
     if (el('donUpiConfiguredBox')) el('donUpiConfiguredBox').classList.toggle('hidden', !hasUpi);
+    var utrField = el('donUtrInput') && el('donUtrInput').closest ? el('donUtrInput').closest('.donate-field') : null;
+    if (utrField) utrField.classList.toggle('hidden', !hasUpi);
     setText('donUpiNoticeBox', hasUpi ? dict.donUpiNoticeConfigured : dict.donUpiNoticeMissing);
     if (hasUpi) {
-      setText('donUpiIdDisplay', 'UPI ID: ' + cfg.upiVpa);
-      var upiUri = buildWebUpiUri(cfg.upiVpa, cfg.upiPayeeName, amt, purpose);
+      setText('donUpiIdDisplay', 'UPI ID: ' + cfg.upiVpa + ' (' + (cfg.upiPayeeName || 'Jay Bhole Gosala Samiti') + ')');
+      var upiUri = buildWebUpiUri(cfg.upiVpa, cfg.upiPayeeName, amt, purpose, state.donateClientNonce);
       if (el('donUpiDeepLinkBtn') && upiUri) el('donUpiDeepLinkBtn').href = upiUri;
       var qCanvas = el('donUpiQrCanvas');
       if (qCanvas && root.JBGSQrCode && upiUri) {
@@ -2274,11 +2408,51 @@
         window.print();
       });
     }
+    if (el('donGoogleSignInBtn')) {
+      el('donGoogleSignInBtn').addEventListener('click', async function () {
+        if (!webAuthState.initialized || typeof webAuthState.signInWithPopupFn !== 'function') {
+          setText(
+            'donFormError',
+            state.lang === 'en'
+              ? 'Google Sign-In SDK is still loading or unavailable on this origin.'
+              : 'Google साइन-इन SDK अभी लोड हो रहा है या इस डोमेन पर उपलब्ध नहीं है।'
+          );
+          if (el('donFormError')) el('donFormError').classList.remove('hidden');
+          return;
+        }
+        try {
+          var res = await webAuthState.signInWithPopupFn(webAuthState.authInstance, webAuthState.googleProvider);
+          webAuthState.user = (res && res.user) || webAuthState.authInstance.currentUser || null;
+          if (el('donFormError')) el('donFormError').classList.add('hidden');
+          renderUI();
+        } catch (err) {
+          setText('donFormError', (err && err.message) || 'Google Sign-In failed');
+          if (el('donFormError')) el('donFormError').classList.remove('hidden');
+        }
+      });
+    }
+    if (el('donSignOutBtn')) {
+      el('donSignOutBtn').addEventListener('click', async function () {
+        if (webAuthState.initialized && typeof webAuthState.signOutFn === 'function') {
+          try {
+            await webAuthState.signOutFn(webAuthState.authInstance);
+          } catch (_) {}
+        }
+        webAuthState.user = null;
+        renderUI();
+      });
+    }
     if (el('webDonationForm')) {
       el('webDonationForm').addEventListener('submit', async function (evt) {
         evt.preventDefault();
         if (state.donateSubmitting) return;
         var dict = I18N[state.lang] || I18N.hi;
+        var cfg = state.paymentConfig || {};
+        if (state.donateMode === 'UPI' && (!cfg.upiVpa || cfg.upiVpa.indexOf('@') === -1)) {
+          setText('donFormError', dict.donUpiNoticeMissing);
+          el('donFormError').classList.remove('hidden');
+          return;
+        }
         var payload = {
           amountInr: Number((el('donAmountInput') && el('donAmountInput').value) || 0),
           anonymous: Boolean(el('donAnonymousCheckbox') && el('donAnonymousCheckbox').checked),
@@ -2297,7 +2471,6 @@
           el('donFormError').classList.remove('hidden');
           return;
         }
-        var cfg = state.paymentConfig || {};
         if (state.donateMode === 'RAZORPAY' && !isWebRazorpayConfigured(cfg)) {
           setText(
             'donFormError',
@@ -2311,7 +2484,7 @@
         el('donFormError').classList.add('hidden');
         state.donateSubmitting = true;
         try {
-          var res = await submitWebDonationToServer(state.donateMode, payload, cfg.functionsBaseUrl);
+          var res = await submitWebDonationToServer(state.donateMode, payload, cfg.functionsBaseUrl, null, { lang: state.lang });
           if (!res.ok) {
             var msg = res.code === 'MERCHANT_NOT_CONFIGURED'
               ? (state.lang === 'en'
@@ -2332,12 +2505,79 @@
               receiptNumber: res.data.receiptNumber,
               paymentStatus: 'PENDING_VERIFICATION'
             };
+            renderUI();
+            var sdkLoaded = await loadExternalScript('https://checkout.razorpay.com/v1/checkout.js');
+            if (sdkLoaded && typeof window.Razorpay === 'function') {
+              var rzpOptions = buildRazorpayCheckoutOptions({
+                orderData: res.data,
+                donor: payload,
+                purpose: payload.purpose,
+                onSuccess: async function (rzpResp) {
+                  var vRes = await verifyWebRazorpayPayment(
+                    {
+                      donationId: res.data.donationId,
+                      orderId: rzpResp.razorpay_order_id || res.data.orderId,
+                      paymentId: rzpResp.razorpay_payment_id || '',
+                      signature: rzpResp.razorpay_signature || ''
+                    },
+                    cfg.functionsBaseUrl,
+                    null,
+                    { lang: state.lang }
+                  );
+                  if (vRes.ok && vRes.data && vRes.data.paymentStatus === 'VERIFIED_SUCCESS') {
+                    state.donatePending = null;
+                    state.donateReceipt = {
+                      id: res.data.donationId,
+                      receiptNumber: vRes.data.receiptNumber || res.data.receiptNumber,
+                      dateStr: new Date().toISOString().slice(0, 10),
+                      donorName: payload.donorName,
+                      anonymous: payload.anonymous,
+                      amountInr: payload.amountInr,
+                      purpose: payload.purpose,
+                      paymentId: rzpResp.razorpay_payment_id || '',
+                      orderId: rzpResp.razorpay_order_id || res.data.orderId,
+                      paymentStatus: 'VERIFIED_SUCCESS'
+                    };
+                    renderUI();
+                  } else {
+                    setText('donFormError', vRes.message || dict.errGeneralBody);
+                    if (el('donFormError')) el('donFormError').classList.remove('hidden');
+                  }
+                },
+                onDismiss: function () {
+                  renderUI();
+                }
+              });
+              var rzp = new window.Razorpay(rzpOptions);
+              rzp.on('payment.failed', async function (failEvt) {
+                var errObj = (failEvt && failEvt.error) || {};
+                var reason = [errObj.code || 'PAYMENT_FAILED', errObj.description || errObj.reason || 'Payment failed'].join(': ');
+                await verifyWebRazorpayPayment(
+                  {
+                    donationId: res.data.donationId,
+                    orderId: res.data.orderId,
+                    paymentFailed: true,
+                    failureReason: reason
+                  },
+                  cfg.functionsBaseUrl,
+                  null,
+                  { lang: state.lang }
+                );
+                state.donatePending = null;
+                setText('donFormError', reason);
+                if (el('donFormError')) el('donFormError').classList.remove('hidden');
+                renderUI();
+              });
+              rzp.open();
+            }
           } else {
             state.donatePending = {
               donationId: (res.data && res.data.donationId) || '',
               receiptNumber: (res.data && res.data.receiptNumber) || '',
               paymentStatus: 'PENDING_VERIFICATION'
             };
+            state.donateClientNonce = 'JBGS' + Date.now().toString(36).toUpperCase().slice(-8);
+            if (el('donUtrInput')) el('donUtrInput').value = '';
           }
           renderUI();
         } finally {
@@ -2403,10 +2643,72 @@
     window.addEventListener('offline', updateOfflineBanner);
   }
 
+  var loadedScriptCache = {};
+  function loadExternalScript(src) {
+    if (typeof document === 'undefined') return Promise.resolve(false);
+    if (loadedScriptCache[src]) return loadedScriptCache[src];
+    loadedScriptCache[src] = new Promise(function (resolve) {
+      var script = document.createElement('script');
+      script.src = src;
+      script.async = true;
+      script.onload = function () { resolve(true); };
+      script.onerror = function () { resolve(false); };
+      document.head.appendChild(script);
+    });
+    return loadedScriptCache[src];
+  }
+
+  async function bootstrapHostedFirebaseSdks() {
+    if (typeof window === 'undefined' || !window.location) return;
+    if (!window.firebase) {
+      var okApp = await loadExternalScript('/__/firebase/10.12.5/firebase-app-compat.js');
+      if (!okApp) return;
+      await loadExternalScript('/__/firebase/10.12.5/firebase-auth-compat.js');
+      await loadExternalScript('/__/firebase/10.12.5/firebase-app-check-compat.js');
+      await loadExternalScript('/__/firebase/init.js');
+    }
+    var fb = window.firebase;
+    if (!fb || !fb.apps || !fb.apps.length) return;
+    if (typeof fb.auth === 'function') {
+      var auth = fb.auth();
+      var googleProvider = fb.auth.GoogleAuthProvider ? new fb.auth.GoogleAuthProvider() : null;
+      initWebAuth({
+        auth: auth,
+        googleProvider: googleProvider,
+        signInWithPopup: function (a, p) { return a.signInWithPopup(p); },
+        signOut: function (a) { return a.signOut(); }
+      });
+      if (typeof auth.onAuthStateChanged === 'function') {
+        auth.onAuthStateChanged(function (user) {
+          webAuthState.user = user || null;
+          renderUI();
+        });
+      }
+    }
+    var siteKey = resolveWebRecaptchaSiteKey();
+    if (siteKey && typeof fb.appCheck === 'function') {
+      try {
+        var ac = fb.appCheck();
+        ac.activate(siteKey, true);
+        webAppCheckState.initialized = true;
+        webAppCheckState.provider = 'recaptcha-enterprise';
+        webAppCheckState.instance = ac;
+        webAppCheckState.getTokenFn = function (forceRefresh) {
+          return ac.getToken(Boolean(forceRefresh));
+        };
+        webAppCheckState.lastError = null;
+      } catch (err) {
+        webAppCheckState.lastError = (err && err.message) || 'app_check_init_failed';
+      }
+    }
+    renderUI();
+  }
+
   if (typeof document !== 'undefined') {
     document.addEventListener('DOMContentLoaded', function () {
       bindEvents();
       handleRouteChange();
+      bootstrapHostedFirebaseSdks();
     });
   }
 })(typeof window !== 'undefined' ? window : globalThis);

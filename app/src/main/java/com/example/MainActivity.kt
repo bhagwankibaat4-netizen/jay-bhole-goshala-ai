@@ -838,6 +838,10 @@ private fun GosalaAuthenticatedShell(
                                 },
                                 onClearAdminAiTest = {
                                     aiViewModel.clearAdminDiagnosticResult()
+                                },
+                                publicPaymentConfig = publicPaymentConfig,
+                                onSavePublicPaymentConfig = { cfg ->
+                                    gosalaViewModel.savePublicPaymentConfig(cfg, language)
                                 }
                             )
                         }
@@ -1118,6 +1122,12 @@ private fun GosalaAuthenticatedShell(
                                 },
                                 onSavePublicPaymentConfig = { cfg ->
                                     gosalaViewModel.savePublicPaymentConfig(cfg, language)
+                                },
+                                onReportOnlineDonationFailure = { donId, ordId, payId, reason ->
+                                    gosalaViewModel.reportOnlineDonationFailure(donId, ordId, payId, reason, language)
+                                },
+                                onVerifyDonationWithReason = { donId, status, reason ->
+                                    gosalaViewModel.verifyDonation(donId, status, language, reason)
                                 }
                             )
                         }

@@ -1165,6 +1165,12 @@ object QrAndExportUtils {
         }
         val refShown = donation.paymentId.ifBlank { donation.paymentProviderRef }.ifBlank { "-" }
 
+        val modeLabelShown = if (donation.paymentMode.equals("CASH", ignoreCase = true) && donation.cashReceiverName.isNotBlank()) {
+            "CASH (${if (isEn) "Received by" else "प्राप्तकर्ता"}: ${donation.cashReceiverName.take(28)})"
+        } else {
+            donation.paymentMode.ifBlank { "UPI" }
+        }
+
         val rows = listOf(
             (if (isEn) "Receipt Number" else "रसीद संख्या") to donation.receiptNumber.ifBlank { "-" },
             (if (isEn) "Donation Date" else "दान तिथि") to donation.dateStr.ifBlank { todayIso() },
@@ -1173,7 +1179,7 @@ object QrAndExportUtils {
             (if (isEn) "City / Village" else "शहर / गाँव") to (if (donation.anonymous) "-" else donation.donorCity.ifBlank { "-" }),
             (if (isEn) "Donation Purpose" else "दान उद्देश्य") to donation.purpose.ifBlank { "GAU_SEVA" },
             (if (isEn) "Amount Received" else "प्राप्त दान राशि") to "₹${donation.amountInr.toLong()}",
-            (if (isEn) "Payment Mode" else "भुगतान माध्यम") to donation.paymentMode.ifBlank { "UPI" },
+            (if (isEn) "Payment Mode" else "भुगतान माध्यम") to modeLabelShown,
             (if (isEn) "Payment / UTR / Gateway ID" else "भुगतान / UTR / गेटवे संदर्भ") to refShown,
             (if (isEn) "Order ID" else "ऑर्डर आईडी") to donation.orderId.ifBlank { "-" }
         )
@@ -1201,6 +1207,9 @@ object QrAndExportUtils {
         val isEn = language == AppLanguage.ENGLISH
         val donorShown = donation.displayDonorName(!isEn)
         val refShown = donation.paymentId.ifBlank { donation.paymentProviderRef }.ifBlank { "-" }
+        val cashReceiver = if (donation.paymentMode.equals("CASH", ignoreCase = true) && donation.cashReceiverName.isNotBlank()) {
+            donation.cashReceiverName.trim()
+        } else ""
         return if (isEn) {
             buildString {
                 appendLine("${GosalaBrand.NAME_EN} — Verified Donation Receipt")
@@ -1209,6 +1218,7 @@ object QrAndExportUtils {
                 appendLine("Amount: ₹${donation.amountInr.toLong()}")
                 appendLine("Purpose: ${donation.purpose}")
                 appendLine("Date: ${donation.dateStr}")
+                if (cashReceiver.isNotBlank()) appendLine("Received By: $cashReceiver")
                 appendLine("Payment Ref: $refShown")
                 appendLine("Status: ${donation.paymentStatus}")
                 append("Portal: $PUBLIC_HOSTING_BASE_URL/donate")
@@ -1221,6 +1231,7 @@ object QrAndExportUtils {
                 appendLine("दान राशि: ₹${donation.amountInr.toLong()}")
                 appendLine("उद्देश्य: ${donation.purpose}")
                 appendLine("तिथि: ${donation.dateStr}")
+                if (cashReceiver.isNotBlank()) appendLine("प्राप्तकर्ता: $cashReceiver")
                 appendLine("भुगतान संदर्भ: $refShown")
                 appendLine("स्थिति: सत्यापित सफल (${donation.paymentStatus})")
                 append("ऑनलाइन दान पोर्टल: $PUBLIC_HOSTING_BASE_URL/donate")
