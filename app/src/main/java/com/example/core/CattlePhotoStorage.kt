@@ -579,7 +579,8 @@ object CattlePhotoStorage {
 
     /**
      * Uploads an Admin-selected official Donation UPI QR Code image to Firebase Storage
-     * (`payment_qr/upi_qr_{ts}.jpg`) using crisp high-quality JPEG so QR patterns scan cleanly.
+     * (`payment_qr/upi_qr_{ts}.png`) after compositing onto a solid white background so
+     * transparent PNG QR codes never render black-on-black.
      */
     suspend fun uploadPaymentQrPhoto(
         context: Context?,
@@ -601,22 +602,30 @@ object CattlePhotoStorage {
         val sourceUri = runCatching { Uri.parse(trimmed) }.getOrNull()
             ?: return Result.failure(IllegalArgumentException("अमान्य QR कोड फोटो पथ।"))
 
-        val qrJpeg = withContext(Dispatchers.IO) {
-            compressUriToJpeg(context, sourceUri, 1080, 92)
-        } ?: return Result.failure(IllegalStateException("चुनी गई QR कोड फोटो पढ़ी नहीं जा सकी। कृपया दूसरी स्पष्ट फोटो चुनें।"))
+        val prepared = withContext(Dispatchers.IO) {
+            compressQrUriForUpload(context, sourceUri)
+        } ?: return Result.failure(
+            IllegalStateException("चुनी गई QR कोड फोटो पढ़ी नहीं जा सकी या 5MB से अधिक है। कृपया स्पष्ट PNG/JPG QR फोटो चुनें।")
+        )
 
+        val (qrBytes, contentType, ext) = prepared
         val version = System.currentTimeMillis()
-        val storagePath = "payment_qr/upi_qr_$version.jpg"
+        val storagePath = "payment_qr/upi_qr_$version.$ext"
 
         return try {
-            val downloadUrl = withTimeout(15_000L) {
+            val downloadUrl = withTimeout(20_000L) {
                 val ref = FirebaseStorage.getInstance().reference.child(storagePath)
                 val metadata = StorageMetadata.Builder()
-                    .setContentType("image/jpeg")
+                    .setContentType(contentType)
                     .setCustomMetadata("module", "donation_payment_qr")
                     .build()
-                ref.putBytes(qrJpeg, metadata).await()
+                ref.putBytes(qrBytes, metadata).await()
                 ref.downloadUrl.await().toString()
+            }
+            if (!downloadUrl.startsWith("https://", ignoreCase = true) && !downloadUrl.startsWith("http://", ignoreCase = true)) {
+                return Result.failure(
+                    IllegalStateException("UPI QR फोटो का मान्य Download URL प्राप्त नहीं हुआ। कृपया पुनः प्रयास करें।")
+                )
             }
             Result.success(
                 UploadedCowPhoto(
@@ -626,6 +635,20 @@ object CattlePhotoStorage {
             )
         } catch (e: CancellationException) {
             throw e
+        } catch (e: com.google.firebase.storage.StorageException) {
+            Log.w(TAG, "Donation UPI QR StorageException (code=${e.errorCode}): ${e.message}")
+            val hindiReason = when (e.errorCode) {
+                com.google.firebase.storage.StorageException.ERROR_NOT_AUTHORIZED ->
+                    "UPI QR फोटो अपलोड करने की अनुमति अस्वीकृत है (Admin खाते से लॉगिन व Storage नियम जांचें)।"
+                com.google.firebase.storage.StorageException.ERROR_BUCKET_NOT_FOUND,
+                com.google.firebase.storage.StorageException.ERROR_PROJECT_NOT_FOUND ->
+                    "Firebase Storage बकेट सक्रिय नहीं है। कृपया Firebase Console में Storage जांचें।"
+                com.google.firebase.storage.StorageException.ERROR_RETRY_LIMIT_EXCEEDED ->
+                    "इंटरनेट कनेक्शन कमजोर है — QR फोटो अपलोड समय-सीमा से बाहर हो गई।"
+                else ->
+                    "UPI QR कोड फोटो Firebase Storage पर अपलोड नहीं हो सकी (${e.localizedMessage ?: "Storage त्रुटि"})।"
+            }
+            Result.failure(IllegalStateException(hindiReason, e))
         } catch (e: Exception) {
             Log.w(TAG, "Donation UPI QR upload failed: ${e.message}")
             Result.failure(
@@ -634,6 +657,69 @@ object CattlePhotoStorage {
                     e
                 )
             )
+        }
+    }
+
+    private fun compressQrUriForUpload(
+        context: Context,
+        uri: Uri,
+        maxDimension: Int = 1080,
+        maxBytes: Int = 4_500_000
+    ): Triple<ByteArray, String, String>? {
+        return try {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            }
+            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
+
+            var sampleSize = 1
+            while ((boundsOpts.outWidth / sampleSize) > maxDimension * 2 ||
+                (boundsOpts.outHeight / sampleSize) > maxDimension * 2
+            ) {
+                sampleSize *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return null
+
+            val scaled = scaleBitmapDown(decoded, maxDimension)
+            val whiteCanvasBmp = Bitmap.createBitmap(
+                scaled.width,
+                scaled.height,
+                Bitmap.Config.ARGB_8888
+            )
+            val canvas = android.graphics.Canvas(whiteCanvasBmp)
+            canvas.drawColor(android.graphics.Color.WHITE)
+            canvas.drawBitmap(scaled, 0f, 0f, null)
+            if (scaled !== decoded) decoded.recycle()
+            scaled.recycle()
+
+            val pngOut = ByteArrayOutputStream()
+            whiteCanvasBmp.compress(Bitmap.CompressFormat.PNG, 100, pngOut)
+            val pngBytes = pngOut.toByteArray()
+            if (pngBytes.isNotEmpty() && pngBytes.size <= maxBytes) {
+                whiteCanvasBmp.recycle()
+                return Triple(pngBytes, "image/png", "png")
+            }
+
+            val jpgOut = ByteArrayOutputStream()
+            whiteCanvasBmp.compress(Bitmap.CompressFormat.JPEG, 92, jpgOut)
+            whiteCanvasBmp.recycle()
+            val jpgBytes = jpgOut.toByteArray()
+            if (jpgBytes.isNotEmpty() && jpgBytes.size <= maxBytes) {
+                Triple(jpgBytes, "image/jpeg", "jpg")
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "QR image preparation failed for uri=$uri", e)
+            null
         }
     }
 

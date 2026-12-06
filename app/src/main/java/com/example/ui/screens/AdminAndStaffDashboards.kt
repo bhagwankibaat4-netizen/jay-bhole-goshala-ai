@@ -61,7 +61,8 @@ fun AdminDashboardScreen(
     onRunAdminAiTest: () -> Unit = {},
     onClearAdminAiTest: () -> Unit = {},
     publicPaymentConfig: PublicPaymentConfig = PublicPaymentConfig(),
-    onSavePublicPaymentConfig: (PublicPaymentConfig) -> Unit = {}
+    onSavePublicPaymentConfig: (PublicPaymentConfig) -> Unit = {},
+    onSavePublicPaymentConfigAsync: (suspend (PublicPaymentConfig) -> Result<Unit>)? = null
 ) {
     val today = QrAndExportUtils.todayIso()
     val cowCount = cattle.count { it.category == "COW" }
@@ -472,6 +473,7 @@ fun AdminDashboardScreen(
                     language = language,
                     publicPaymentConfig = publicPaymentConfig,
                     onSavePublicPaymentConfig = onSavePublicPaymentConfig,
+                    onSavePublicPaymentConfigAsync = onSavePublicPaymentConfigAsync,
                     onDismiss = { showAdminPayConfig = false }
                 )
             }

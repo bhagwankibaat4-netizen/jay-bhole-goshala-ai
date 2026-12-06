@@ -39,6 +39,7 @@ import com.example.core.*
 import com.example.data.model.AppModule
 import com.example.data.model.Cattle
 import com.example.data.model.LoginPortal
+import com.example.data.model.PublicPaymentConfig
 import com.example.data.model.UserRole
 import com.example.data.model.UserSession
 import com.example.data.model.todayIsoDateString
@@ -842,6 +843,9 @@ private fun GosalaAuthenticatedShell(
                                 publicPaymentConfig = publicPaymentConfig,
                                 onSavePublicPaymentConfig = { cfg ->
                                     gosalaViewModel.savePublicPaymentConfig(cfg, language, appContext)
+                                },
+                                onSavePublicPaymentConfigAsync = { cfg: PublicPaymentConfig ->
+                                    gosalaViewModel.savePublicPaymentConfigWithResult(cfg, language, appContext)
                                 }
                             )
                         }

@@ -542,6 +542,8 @@
       donModeHeading: '2. भुगतान माध्यम',
       donModeUpiBtn: 'UPI / QR कोड',
       donModeRazorpayBtn: 'ऑनलाइन गेटवे (Razorpay)',
+      donCopyUpi: 'UPI कॉपी करें',
+      donCopyUpiDone: 'UPI कॉपी हो गई',
       donUpiOpenApp: 'UPI ऐप से भुगतान करें',
       donQrDownload: 'QR डाउनलोड',
       donQrShare: 'QR शेयर करें',
@@ -714,6 +716,8 @@
       donModeHeading: '2. Payment Method',
       donModeUpiBtn: 'UPI / QR Code',
       donModeRazorpayBtn: 'Online Gateway (Razorpay)',
+      donCopyUpi: 'Copy UPI',
+      donCopyUpiDone: 'UPI Copied',
       donUpiOpenApp: 'Open in UPI App',
       donQrDownload: 'Download QR',
       donQrShare: 'Share QR',
@@ -922,7 +926,7 @@
       if (slashIdx <= 0 || slashIdx >= withoutScheme.length - 1) return '';
       bucket = withoutScheme.slice(0, slashIdx).trim();
       objectPath = withoutScheme.slice(slashIdx + 1).trim();
-    } else if (/^cattle_photos\//i.test(trimmed)) {
+    } else if (/^cattle_photos\/|^payment_qr\//i.test(trimmed)) {
       objectPath = trimmed.replace(/^\/+/, '');
     } else {
       return '';
@@ -1348,7 +1352,10 @@
     var upiVpa = String(readFirestoreValue(f.upiVpa) || '').trim();
     var upiPayeeName = String(readFirestoreValue(f.upiPayeeName) || 'Jay Bhole Gosala Samiti').trim();
     var rawQrUrl = String(readFirestoreValue(f.upiQrImageUrl) || '').trim();
-    var upiQrImageUrl = /^https:\/\//i.test(rawQrUrl) ? rawQrUrl : '';
+    var rawQrStoragePath = String(readFirestoreValue(f.upiQrStoragePath) || '').trim();
+    var upiQrImageUrl = /^https:\/\//i.test(rawQrUrl)
+      ? rawQrUrl
+      : (/^payment_qr\//i.test(rawQrStoragePath) ? buildFirebaseStorageMediaUrl(rawQrStoragePath) : '');
     var bankAccountHolderName = String(readFirestoreValue(f.bankAccountHolderName) || '').trim();
     var bankName = String(readFirestoreValue(f.bankName) || '').trim();
     var bankAccountNumber = String(readFirestoreValue(f.bankAccountNumber) || '').trim();
@@ -1362,6 +1369,7 @@
       upiVpa: upiVpa,
       upiPayeeName: upiPayeeName,
       upiQrImageUrl: upiQrImageUrl,
+      upiQrStoragePath: rawQrStoragePath,
       bankAccountHolderName: bankAccountHolderName,
       bankName: bankName,
       bankAccountNumber: bankAccountNumber,
@@ -1949,6 +1957,7 @@
     setText('donModeRazorpayBtn', dict.donModeRazorpayBtn);
     setText('donUtrLabel', dict.donUtrLabel);
     setText('donRazorpayNotice', dict.donRazorpayNotice);
+    setText('donCopyUpiBtn', dict.donCopyUpi);
     setText('donUpiDeepLinkBtn', dict.donUpiOpenApp);
     setText('donQrDownloadBtn', dict.donQrDownload);
     setText('donQrShareBtn', dict.donQrShare);
@@ -2047,24 +2056,37 @@
         : (cfg.upiPayeeName || 'Jay Bhole Gosala Samiti');
       setText('donUpiIdDisplay', upiHeaderText);
       var upiUri = hasVpa ? buildWebUpiUri(cfg.upiVpa, cfg.upiPayeeName, amt, purpose, state.donateClientNonce) : '';
+      var qrDisplayUri = upiUri || (hasVpa ? buildWebUpiUri(cfg.upiVpa, cfg.upiPayeeName, 101, purpose, state.donateClientNonce) : '');
+      if (el('donCopyUpiBtn')) {
+        el('donCopyUpiBtn').classList.toggle('hidden', !hasVpa);
+      }
       if (el('donUpiDeepLinkBtn')) {
         el('donUpiDeepLinkBtn').classList.toggle('hidden', !upiUri);
         if (upiUri) el('donUpiDeepLinkBtn').href = upiUri;
       }
+      var uploadedQrFailed = false;
+      var qCanvas = el('donUpiQrCanvas');
+      if (qCanvas && root.JBGSQrCode && qrDisplayUri) {
+        try {
+          root.JBGSQrCode.renderToCanvas(qCanvas, qrDisplayUri, { size: 160, quietZone: 3, darkColor: '#124B32', lightColor: '#FFFFFF' });
+        } catch (_) {}
+      }
       if (el('donUploadedQrWrap') && el('donUploadedQrImg')) {
+        var qrImgEl = el('donUploadedQrImg');
         el('donUploadedQrWrap').classList.toggle('hidden', !hasUploadedQr);
-        if (hasUploadedQr && el('donUploadedQrImg').getAttribute('src') !== cfg.upiQrImageUrl) {
-          el('donUploadedQrImg').setAttribute('src', cfg.upiQrImageUrl);
+        if (hasUploadedQr) {
+          qrImgEl.onerror = function () {
+            uploadedQrFailed = true;
+            el('donUploadedQrWrap').classList.add('hidden');
+            if (el('donCanvasQrWrap')) el('donCanvasQrWrap').classList.toggle('hidden', !qrDisplayUri);
+          };
+          if (qrImgEl.getAttribute('src') !== cfg.upiQrImageUrl) {
+            qrImgEl.setAttribute('src', cfg.upiQrImageUrl);
+          }
         }
       }
       if (el('donCanvasQrWrap')) {
-        el('donCanvasQrWrap').classList.toggle('hidden', hasUploadedQr || !upiUri);
-      }
-      var qCanvas = el('donUpiQrCanvas');
-      if (!hasUploadedQr && qCanvas && root.JBGSQrCode && upiUri) {
-        try {
-          root.JBGSQrCode.renderToCanvas(qCanvas, upiUri, { size: 160, quietZone: 3, darkColor: '#124B32', lightColor: '#FFFFFF' });
-        } catch (_) {}
+        el('donCanvasQrWrap').classList.toggle('hidden', (hasUploadedQr && !uploadedQrFailed) || !qrDisplayUri);
       }
     }
 
@@ -2562,6 +2584,20 @@
         renderUI();
       });
     }
+    if (el('donCopyUpiBtn')) {
+      el('donCopyUpiBtn').addEventListener('click', function () {
+        var vpa = (state.paymentConfig && state.paymentConfig.upiVpa) || '';
+        if (vpa && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(vpa).then(function () {
+            var d = I18N[state.lang] || I18N.hi;
+            setText('donCopyUpiBtn', d.donCopyUpiDone);
+            setTimeout(function () {
+              setText('donCopyUpiBtn', (I18N[state.lang] || I18N.hi).donCopyUpi);
+            }, 1800);
+          }).catch(function () {});
+        }
+      });
+    }
     if (el('donQrDownloadBtn')) {
       el('donQrDownloadBtn').addEventListener('click', async function () {
         var cfg = state.paymentConfig || {};
@@ -2888,6 +2924,12 @@
       } catch (err) {
         webAppCheckState.lastError = (err && err.message) || 'app_check_init_failed';
       }
+    }
+    if (state.routeView === 'donate') {
+      fetchPublicPaymentConfigFromFirestore().then(function (cfg) {
+        state.paymentConfig = cfg;
+        if (state.routeView === 'donate') renderUI();
+      });
     }
     renderUI();
   }

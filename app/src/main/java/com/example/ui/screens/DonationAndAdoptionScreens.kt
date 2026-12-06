@@ -95,7 +95,8 @@ fun DonationAndAdoptionScreen(
     onRefundDonation: (Donation, String, String) -> Unit = { _, _, _ -> },
     onSavePublicPaymentConfig: (PublicPaymentConfig) -> Unit = {},
     onReportOnlineDonationFailure: (String, String, String, String) -> Unit = { _, _, _, _ -> },
-    onVerifyDonationWithReason: ((String, String, String) -> Unit)? = null
+    onVerifyDonationWithReason: ((String, String, String) -> Unit)? = null,
+    onSavePublicPaymentConfigAsync: (suspend (PublicPaymentConfig) -> Result<Unit>)? = null
 ) {
     val context = LocalContext.current
     var tabIndex by remember {
@@ -362,6 +363,7 @@ fun DonationAndAdoptionScreen(
             language = language,
             publicPaymentConfig = publicPaymentConfig,
             onSavePublicPaymentConfig = onSavePublicPaymentConfig,
+            onSavePublicPaymentConfigAsync = onSavePublicPaymentConfigAsync,
             onDismiss = { showPaymentConfigDialog = false }
         )
     }
@@ -622,9 +624,22 @@ private fun DonationTabContent(
             )
         } else ""
     }
-    val upiQrBitmap = remember(upiPaymentUri) {
+    val upiDisplayQrUri = remember(upiPaymentUri, publicPaymentConfig.upiVpa, publicPaymentConfig.upiPayeeName, purpose, upiTxRef) {
         if (upiPaymentUri.isNotBlank()) {
-            runCatching { QrAndExportUtils.generateQrBitmap(upiPaymentUri, 420) }.getOrNull()
+            upiPaymentUri
+        } else if (publicPaymentConfig.hasConfiguredUpi()) {
+            DonationPaymentHelper.buildUpiPaymentUri(
+                upiVpa = publicPaymentConfig.upiVpa,
+                payeeName = publicPaymentConfig.upiPayeeName,
+                amountInr = 101.0,
+                transactionNote = "Jay Bhole Gosala - $purpose",
+                transactionRef = upiTxRef
+            )
+        } else ""
+    }
+    val upiQrBitmap = remember(upiDisplayQrUri) {
+        if (upiDisplayQrUri.isNotBlank()) {
+            runCatching { QrAndExportUtils.generateQrBitmap(upiDisplayQrUri, 420) }.getOrNull()
         } else null
     }
 
@@ -975,7 +990,10 @@ private fun DonationTabContent(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        if (hasUploadedQr) {
+                                        var uploadedQrLoadFailed by remember(publicPaymentConfig.upiQrImageUrl) {
+                                            mutableStateOf(false)
+                                        }
+                                        if (hasUploadedQr && !uploadedQrLoadFailed) {
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
                                                 color = Color.White,
@@ -985,6 +1003,8 @@ private fun DonationTabContent(
                                                     model = publicPaymentConfig.upiQrImageUrl,
                                                     contentDescription = "Goshala Official UPI QR Code",
                                                     contentScale = ContentScale.Fit,
+                                                    onSuccess = { uploadedQrLoadFailed = false },
+                                                    onError = { uploadedQrLoadFailed = true },
                                                     modifier = Modifier
                                                         .size(190.dp)
                                                         .padding(8.dp)
@@ -998,6 +1018,17 @@ private fun DonationTabContent(
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         } else {
+                                            if (hasUploadedQr && uploadedQrLoadFailed) {
+                                                Text(
+                                                    text = str(
+                                                        language,
+                                                        "अपलोड की गई QR फोटो अभी लोड नहीं हो सकी; नीचे दिए गए UPI QR / UPI ID से भुगतान करें।",
+                                                        "Uploaded QR photo could not be loaded right now; use generated UPI QR / UPI ID below."
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Saffron
+                                                )
+                                            }
                                             upiQrBitmap?.let { bmp ->
                                                 Image(
                                                     bitmap = bmp.asImageBitmap(),
@@ -1896,28 +1927,53 @@ internal fun AdminPaymentConfigDialog(
     language: AppLanguage,
     publicPaymentConfig: PublicPaymentConfig,
     onSavePublicPaymentConfig: (PublicPaymentConfig) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSavePublicPaymentConfigAsync: (suspend (PublicPaymentConfig) -> Result<Unit>)? = null
 ) {
-    var cfgPaymentsEnabled by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.paymentsEnabled) }
-    var cfgBankHolder by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.bankAccountHolderName) }
-    var cfgBankName by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.bankName) }
-    var cfgBankAccount by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.bankAccountNumber) }
-    var cfgBankIfsc by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.bankIfscCode) }
-    var cfgBankBranch by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.bankBranch) }
-    var cfgVpa by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.upiVpa) }
-    var cfgPayee by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.upiPayeeName) }
-    var cfgQrUrl by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.upiQrImageUrl) }
-    var cfgQrStoragePath by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.upiQrStoragePath) }
-    var cfgRzpEnabled by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.razorpayEnabled) }
-    var cfgRzpKey by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.razorpayKeyId) }
-    var cfgFuncUrl by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.functionsBaseUrl) }
+    val coroutineScope = rememberCoroutineScope()
+    var hasLocalEdits by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
+
+    var cfgPaymentsEnabled by remember { mutableStateOf(publicPaymentConfig.paymentsEnabled) }
+    var cfgBankHolder by remember { mutableStateOf(publicPaymentConfig.bankAccountHolderName) }
+    var cfgBankName by remember { mutableStateOf(publicPaymentConfig.bankName) }
+    var cfgBankAccount by remember { mutableStateOf(publicPaymentConfig.bankAccountNumber) }
+    var cfgBankIfsc by remember { mutableStateOf(publicPaymentConfig.bankIfscCode) }
+    var cfgBankBranch by remember { mutableStateOf(publicPaymentConfig.bankBranch) }
+    var cfgVpa by remember { mutableStateOf(publicPaymentConfig.upiVpa) }
+    var cfgPayee by remember { mutableStateOf(publicPaymentConfig.upiPayeeName) }
+    var cfgQrUrl by remember { mutableStateOf(publicPaymentConfig.upiQrImageUrl) }
+    var cfgQrStoragePath by remember { mutableStateOf(publicPaymentConfig.upiQrStoragePath) }
+    var cfgRzpEnabled by remember { mutableStateOf(publicPaymentConfig.razorpayEnabled) }
+    var cfgRzpKey by remember { mutableStateOf(publicPaymentConfig.razorpayKeyId) }
+    var cfgFuncUrl by remember { mutableStateOf(publicPaymentConfig.functionsBaseUrl) }
     var cfgErr by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(publicPaymentConfig) {
+        if (!hasLocalEdits && !isSaving) {
+            cfgPaymentsEnabled = publicPaymentConfig.paymentsEnabled
+            cfgBankHolder = publicPaymentConfig.bankAccountHolderName
+            cfgBankName = publicPaymentConfig.bankName
+            cfgBankAccount = publicPaymentConfig.bankAccountNumber
+            cfgBankIfsc = publicPaymentConfig.bankIfscCode
+            cfgBankBranch = publicPaymentConfig.bankBranch
+            cfgVpa = publicPaymentConfig.upiVpa
+            cfgPayee = publicPaymentConfig.upiPayeeName
+            cfgQrUrl = publicPaymentConfig.upiQrImageUrl
+            cfgQrStoragePath = publicPaymentConfig.upiQrStoragePath
+            cfgRzpEnabled = publicPaymentConfig.razorpayEnabled
+            cfgRzpKey = publicPaymentConfig.razorpayKeyId
+            cfgFuncUrl = publicPaymentConfig.functionsBaseUrl
+        }
+    }
 
     val qrPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { pickedUri ->
         if (pickedUri != null) {
+            hasLocalEdits = true
             cfgQrUrl = pickedUri.toString()
+            cfgQrStoragePath = ""
             cfgErr = null
         }
     }
@@ -1927,7 +1983,7 @@ internal fun AdminPaymentConfigDialog(
     val isTestKey = cleanKey.startsWith("rzp_test_")
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         title = {
             Text(
                 str(language, "दान भुगतान सेटिंग्स", "Donation Payment Settings"),
@@ -1985,7 +2041,8 @@ internal fun AdminPaymentConfigDialog(
                         }
                         Switch(
                             checked = cfgPaymentsEnabled,
-                            onCheckedChange = { cfgPaymentsEnabled = it; cfgErr = null },
+                            enabled = !isSaving,
+                            onCheckedChange = { hasLocalEdits = true; cfgPaymentsEnabled = it; cfgErr = null },
                             modifier = Modifier.testTag("payment_cfg_payments_switch")
                         )
                     }
@@ -2000,7 +2057,8 @@ internal fun AdminPaymentConfigDialog(
                 )
                 OutlinedTextField(
                     value = cfgVpa,
-                    onValueChange = { cfgVpa = it; cfgErr = null },
+                    onValueChange = { hasLocalEdits = true; cfgVpa = it; cfgErr = null },
+                    enabled = !isSaving,
                     label = { Text(str(language, "गौशाला आधिकारिक UPI ID (VPA)", "Official Goshala UPI ID (VPA)")) },
                     placeholder = { Text("jaybholegoshala@sbi") },
                     singleLine = true,
@@ -2008,7 +2066,8 @@ internal fun AdminPaymentConfigDialog(
                 )
                 OutlinedTextField(
                     value = cfgPayee,
-                    onValueChange = { cfgPayee = it },
+                    onValueChange = { hasLocalEdits = true; cfgPayee = it; cfgErr = null },
+                    enabled = !isSaving,
                     label = { Text(str(language, "गौशाला / प्राप्तकर्ता नाम (Payee Name)", "Goshala Payee Name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("payment_cfg_payee_name")
@@ -2060,6 +2119,7 @@ internal fun AdminPaymentConfigDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             OutlinedButton(
+                                enabled = !isSaving,
                                 onClick = {
                                     qrPickerLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -2076,7 +2136,13 @@ internal fun AdminPaymentConfigDialog(
                             }
                             if (cfgQrUrl.isNotBlank()) {
                                 OutlinedButton(
-                                    onClick = { cfgQrUrl = ""; cfgErr = null },
+                                    enabled = !isSaving,
+                                    onClick = {
+                                        hasLocalEdits = true
+                                        cfgQrUrl = ""
+                                        cfgQrStoragePath = ""
+                                        cfgErr = null
+                                    },
                                     modifier = Modifier.testTag("payment_cfg_remove_qr_btn")
                                 ) {
                                     Icon(Icons.Default.Delete, contentDescription = null, tint = AlertRed, modifier = Modifier.size(16.dp))
@@ -2097,7 +2163,8 @@ internal fun AdminPaymentConfigDialog(
                 )
                 OutlinedTextField(
                     value = cfgBankHolder,
-                    onValueChange = { cfgBankHolder = it; cfgErr = null },
+                    onValueChange = { hasLocalEdits = true; cfgBankHolder = it; cfgErr = null },
+                    enabled = !isSaving,
                     label = { Text(str(language, "बैंक खाता धारक का नाम", "Bank Account Holder Name")) },
                     placeholder = { Text("Jay Bhole Gosala Samiti") },
                     singleLine = true,
@@ -2105,7 +2172,8 @@ internal fun AdminPaymentConfigDialog(
                 )
                 OutlinedTextField(
                     value = cfgBankName,
-                    onValueChange = { cfgBankName = it; cfgErr = null },
+                    onValueChange = { hasLocalEdits = true; cfgBankName = it; cfgErr = null },
+                    enabled = !isSaving,
                     label = { Text(str(language, "बैंक का नाम", "Bank Name")) },
                     placeholder = { Text("State Bank of India") },
                     singleLine = true,
@@ -2113,7 +2181,8 @@ internal fun AdminPaymentConfigDialog(
                 )
                 OutlinedTextField(
                     value = cfgBankAccount,
-                    onValueChange = { cfgBankAccount = it; cfgErr = null },
+                    onValueChange = { hasLocalEdits = true; cfgBankAccount = it; cfgErr = null },
+                    enabled = !isSaving,
                     label = { Text(str(language, "बैंक खाता संख्या (Account Number)", "Bank Account Number")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
@@ -2121,7 +2190,8 @@ internal fun AdminPaymentConfigDialog(
                 )
                 OutlinedTextField(
                     value = cfgBankIfsc,
-                    onValueChange = { cfgBankIfsc = it.uppercase(); cfgErr = null },
+                    onValueChange = { hasLocalEdits = true; cfgBankIfsc = it.uppercase(); cfgErr = null },
+                    enabled = !isSaving,
                     label = { Text(str(language, "IFSC कोड", "IFSC Code")) },
                     placeholder = { Text("SBIN0001234") },
                     singleLine = true,
@@ -2129,7 +2199,8 @@ internal fun AdminPaymentConfigDialog(
                 )
                 OutlinedTextField(
                     value = cfgBankBranch,
-                    onValueChange = { cfgBankBranch = it; cfgErr = null },
+                    onValueChange = { hasLocalEdits = true; cfgBankBranch = it; cfgErr = null },
+                    enabled = !isSaving,
                     label = { Text(str(language, "बैंक शाखा (Branch)", "Bank Branch")) },
                     placeholder = { Text("पोरसा, मुरैना") },
                     singleLine = true,
@@ -2151,13 +2222,15 @@ internal fun AdminPaymentConfigDialog(
                     Text(str(language, "Razorpay ऑनलाइन गेटवे सक्रिय करें", "Enable Razorpay Gateway"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Switch(
                         checked = cfgRzpEnabled,
-                        onCheckedChange = { cfgRzpEnabled = it; cfgErr = null },
+                        enabled = !isSaving,
+                        onCheckedChange = { hasLocalEdits = true; cfgRzpEnabled = it; cfgErr = null },
                         modifier = Modifier.testTag("payment_cfg_rzp_switch")
                     )
                 }
                 OutlinedTextField(
                     value = cfgRzpKey,
-                    onValueChange = { cfgRzpKey = it; cfgErr = null },
+                    onValueChange = { hasLocalEdits = true; cfgRzpKey = it; cfgErr = null },
+                    enabled = !isSaving,
                     label = { Text("Razorpay Key ID (rzp_test_... / rzp_live_...)") },
                     placeholder = { Text("rzp_test_xxxxxxxxxx") },
                     singleLine = true,
@@ -2184,60 +2257,119 @@ internal fun AdminPaymentConfigDialog(
                 }
                 OutlinedTextField(
                     value = cfgFuncUrl,
-                    onValueChange = { cfgFuncUrl = it },
+                    onValueChange = { hasLocalEdits = true; cfgFuncUrl = it; cfgErr = null },
+                    enabled = !isSaving,
                     label = { Text(str(language, "Cloud Functions URL", "Cloud Functions Base URL")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("payment_cfg_functions_url")
                 )
-                cfgErr?.let { Text(it, color = AlertRed, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("payment_cfg_error")) }
+                if (isSaving) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(top = 4.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ForestGreen)
+                        Text(
+                            text = str(language, "QR व भुगतान सेटिंग्स सेव हो रही हैं...", "Saving QR & payment settings..."),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ForestGreen
+                        )
+                    }
+                }
+                cfgErr?.let {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = SoftRedTint,
+                        border = BorderStroke(1.dp, AlertRed.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = it,
+                            color = AlertRed,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(8.dp).testTag("payment_cfg_error")
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
+                enabled = !isSaving,
                 onClick = {
                     val cleanVpa = cfgVpa.trim()
                     val cleanAcc = cfgBankAccount.trim().replace(" ", "")
                     val cleanIfsc = cfgBankIfsc.trim().uppercase()
-                    if (cleanVpa.isNotBlank() && !PublicPaymentConfig.UPI_VPA_REGEX.matches(cleanVpa)) {
-                        cfgErr = str(language, "मान्य UPI ID दर्ज करें (जैसे name@sbi)।", "Enter a valid UPI ID (e.g. name@sbi).")
-                        return@Button
-                    }
-                    if (cleanAcc.isNotBlank() && !PublicPaymentConfig.ACCOUNT_NUMBER_REGEX.matches(cleanAcc)) {
-                        cfgErr = str(language, "मान्य बैंक खाता संख्या (6-24 अंक) दर्ज करें।", "Enter a valid bank account number (6-24 chars).")
-                        return@Button
-                    }
-                    if (cleanIfsc.isNotBlank() && !PublicPaymentConfig.IFSC_REGEX.matches(cleanIfsc)) {
-                        cfgErr = str(language, "मान्य 11-अक्षरों का IFSC कोड (जैसे SBIN0001234) दर्ज करें।", "Enter a valid 11-character IFSC code (e.g. SBIN0001234).")
-                        return@Button
-                    }
-                    if (cfgRzpEnabled && !PublicPaymentConfig.RZP_KEY_REGEX.matches(cleanKey)) {
-                        cfgErr = str(language, "Razorpay चालू करने के लिए मान्य Public Key ID (rzp_test_... या rzp_live_...) आवश्यक है।", "Valid Public Key ID (rzp_test_... or rzp_live_...) is required to enable Razorpay.")
-                        return@Button
-                    }
-                    onSavePublicPaymentConfig(
-                        publicPaymentConfig.copy(
-                            paymentsEnabled = cfgPaymentsEnabled,
-                            upiVpa = cleanVpa,
-                            upiPayeeName = cfgPayee.trim().ifBlank { GosalaBrand.NAME_EN },
-                            upiQrImageUrl = cfgQrUrl.trim(),
-                            upiQrStoragePath = if (cfgQrUrl.trim() == publicPaymentConfig.upiQrImageUrl.trim()) cfgQrStoragePath else publicPaymentConfig.upiQrStoragePath,
-                            bankAccountHolderName = cfgBankHolder.trim(),
-                            bankName = cfgBankName.trim(),
-                            bankAccountNumber = cleanAcc,
-                            bankIfscCode = cleanIfsc,
-                            bankBranch = cfgBankBranch.trim(),
-                            razorpayEnabled = cfgRzpEnabled,
-                            razorpayKeyId = cleanKey,
-                            functionsBaseUrl = cfgFuncUrl.trim()
-                        )
+                    val cleanQr = cfgQrUrl.trim()
+                    val newCfg = publicPaymentConfig.copy(
+                        paymentsEnabled = cfgPaymentsEnabled,
+                        upiVpa = cleanVpa,
+                        upiPayeeName = cfgPayee.trim().ifBlank { GosalaBrand.NAME_EN },
+                        upiQrImageUrl = cleanQr,
+                        upiQrStoragePath = if (cleanQr == publicPaymentConfig.upiQrImageUrl.trim()) cfgQrStoragePath else "",
+                        bankAccountHolderName = cfgBankHolder.trim(),
+                        bankName = cfgBankName.trim(),
+                        bankAccountNumber = cleanAcc,
+                        bankIfscCode = cleanIfsc,
+                        bankBranch = cfgBankBranch.trim(),
+                        razorpayEnabled = cfgRzpEnabled,
+                        razorpayKeyId = cleanKey,
+                        functionsBaseUrl = cfgFuncUrl.trim()
                     )
-                    onDismiss()
+                    val validationError = newCfg.validateForAdminSave(isHindi = language == AppLanguage.HINDI)
+                    if (validationError != null) {
+                        cfgErr = validationError
+                        return@Button
+                    }
+                    cfgErr = null
+                    if (onSavePublicPaymentConfigAsync != null) {
+                        isSaving = true
+                        coroutineScope.launch {
+                            val result = try {
+                                onSavePublicPaymentConfigAsync(newCfg)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Result.failure(e)
+                            } finally {
+                                isSaving = false
+                            }
+                            result.fold(
+                                onSuccess = {
+                                    hasLocalEdits = false
+                                    onDismiss()
+                                },
+                                onFailure = { err ->
+                                    cfgErr = err.message?.takeIf { it.isNotBlank() }
+                                        ?: str(
+                                            language,
+                                            "सेटिंग्स सेव नहीं हो सकीं। कृपया इंटरनेट व लॉगिन जांचकर पुनः प्रयास करें।",
+                                            "Unable to save settings. Check network and retry."
+                                        )
+                                }
+                            )
+                        }
+                    } else {
+                        onSavePublicPaymentConfig(newCfg)
+                        onDismiss()
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
                 modifier = Modifier.testTag("save_payment_cfg_button")
-            ) { Text(str(language, "सुरक्षित करें", "Save Settings")) }
+            ) {
+                Text(
+                    if (isSaving) str(language, "सेव हो रहा है...", "Saving...")
+                    else str(language, "सुरक्षित करें", "Save Settings")
+                )
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(str(language, "रद्द करें", "Cancel")) } }
+        dismissButton = {
+            TextButton(enabled = !isSaving, onClick = onDismiss) {
+                Text(str(language, "रद्द करें", "Cancel"))
+            }
+        }
     )
 }
 

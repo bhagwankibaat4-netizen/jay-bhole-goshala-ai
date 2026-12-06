@@ -674,5 +674,74 @@ class DonationModuleRobolectricTest {
         composeRule.onAllNodesWithTag("donation_bank_details_card").assertCountEquals(0)
         composeRule.onAllNodesWithTag("submit_donation_button").assertCountEquals(0)
     }
+
+    @Test
+    fun `admin payment config dialog rejects empty upi and qr and keeps dialog open with hindi error on upload failure`() {
+        assertFalse(PublicPaymentConfig(upiQrImageUrl = "content://media/external/images/1").hasUploadedQrImage())
+        assertFalse(PublicPaymentConfig(upiQrImageUrl = "file:///sdcard/qr.png").hasUploadedQrImage())
+        assertTrue(PublicPaymentConfig(upiQrImageUrl = "https://firebasestorage.googleapis.com/v0/b/p/o/payment_qr%2Fqr.png?alt=media").hasUploadedQrImage())
+
+        val adminSession = UserSession(uid = "adm_cfg_1", displayName = "Admin", role = UserRole.ADMIN)
+        var shouldFailSave = true
+        var saveAttemptCount = 0
+        var lastSavedCfg: PublicPaymentConfig? = null
+
+        composeRule.setContent {
+            GosalaTheme {
+                DonationAndAdoptionScreen(
+                    language = AppLanguage.HINDI,
+                    session = adminSession,
+                    cattleList = emptyList(),
+                    donationsState = DataUiState.Success(emptyList()),
+                    sponsorshipsState = DataUiState.Success(emptyList()),
+                    preselectedCattleForSponsor = null,
+                    onClearPreselectedCattle = {},
+                    onSubmitDonation = {},
+                    onVerifyDonation = { _, _ -> },
+                    onSubmitSponsorship = {},
+                    onReviewSponsorship = { _, _ -> },
+                    publicPaymentConfig = PublicPaymentConfig(paymentsEnabled = true, upiVpa = ""),
+                    onSavePublicPaymentConfigAsync = { cfg ->
+                        saveAttemptCount += 1
+                        if (shouldFailSave) {
+                            Result.failure(IllegalStateException("UPI QR फोटो Firebase Storage पर अपलोड नहीं हो सकी।"))
+                        } else {
+                            lastSavedCfg = cfg
+                            Result.success(Unit)
+                        }
+                    }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Open Donation Payment Settings dialog
+        composeRule.onNodeWithTag("donation_admin_payment_config_btn").performClick()
+        composeRule.waitForIdle()
+
+        // 2. Filling only Bank Details with empty UPI ID & empty QR must show Hindi error and NOT invoke save
+        composeRule.onNodeWithTag("payment_cfg_bank_holder").performScrollTo().performTextReplacement("Jay Bhole Gosala Samiti")
+        composeRule.onNodeWithTag("payment_cfg_bank_name").performScrollTo().performTextReplacement("State Bank of India")
+        composeRule.onNodeWithTag("save_payment_cfg_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, saveAttemptCount)
+        composeRule.onNodeWithTag("payment_cfg_error").performScrollTo().assertTextContains("UPI ID", substring = true)
+
+        // 3. Fill valid UPI ID, trigger failing async save -> dialog stays open & shows Hindi error
+        composeRule.onNodeWithTag("payment_cfg_upi_vpa").performScrollTo().performTextReplacement("jaybhole@sbi")
+        composeRule.onNodeWithTag("save_payment_cfg_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, saveAttemptCount)
+        composeRule.onNodeWithTag("payment_cfg_error").performScrollTo().assertTextContains("Firebase Storage", substring = true)
+        composeRule.onNodeWithTag("save_payment_cfg_button").assertExists()
+
+        // 4. Retry when save succeeds -> dialog saves & closes cleanly
+        shouldFailSave = false
+        composeRule.onNodeWithTag("save_payment_cfg_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, saveAttemptCount)
+        assertEquals("jaybhole@sbi", lastSavedCfg?.upiVpa)
+        composeRule.onAllNodesWithTag("save_payment_cfg_button").assertCountEquals(0)
+    }
 }
 

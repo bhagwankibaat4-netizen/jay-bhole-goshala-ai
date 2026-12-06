@@ -1637,23 +1637,27 @@ class GosalaRepository(
         val cleanRzpKey = config.razorpayKeyId.trim()
         val cleanFuncUrl = config.functionsBaseUrl.trim()
 
-        if (cleanVpa.isNotBlank() && !PublicPaymentConfig.UPI_VPA_REGEX.matches(cleanVpa)) {
-            return Result.failure(IllegalArgumentException("मान्य आधिकारिक UPI ID (उदा. goshala@sbi) दर्ज करें।"))
-        }
-        if (cleanBankAcc.isNotBlank() && !PublicPaymentConfig.ACCOUNT_NUMBER_REGEX.matches(cleanBankAcc)) {
-            return Result.failure(IllegalArgumentException("मान्य बैंक खाता संख्या (6 से 24 अंक/अक्षर) दर्ज करें।"))
-        }
-        if (cleanBankIfsc.isNotBlank() && !PublicPaymentConfig.IFSC_REGEX.matches(cleanBankIfsc)) {
-            return Result.failure(IllegalArgumentException("मान्य 11-अक्षरों का IFSC कोड (उदा. SBIN0001234) दर्ज करें।"))
-        }
-        if (config.razorpayEnabled && !PublicPaymentConfig.RZP_KEY_REGEX.matches(cleanRzpKey)) {
-            return Result.failure(IllegalArgumentException("Razorpay सक्रिय करने से पहले मान्य Public Key ID (rzp_test_... या rzp_live_...) दर्ज करें।"))
+        val normalizedPrecheck = config.copy(
+            upiVpa = cleanVpa,
+            upiPayeeName = cleanPayee,
+            bankAccountHolderName = cleanBankHolder,
+            bankName = cleanBankName,
+            bankAccountNumber = cleanBankAcc,
+            bankIfscCode = cleanBankIfsc,
+            bankBranch = cleanBankBranch,
+            razorpayKeyId = cleanRzpKey,
+            functionsBaseUrl = cleanFuncUrl
+        )
+        normalizedPrecheck.validateForAdminSave(isHindi = true)?.let { validationError ->
+            return Result.failure(IllegalArgumentException(validationError))
         }
 
         val configDocRef = db.collection("payment_config").document("public")
-        val previousConfig = runCatching {
-            configDocRef.get().await().toObject(PublicPaymentConfig::class.java)
-        }.getOrNull()
+        val previousConfig = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+            runCatching {
+                configDocRef.get().await().toObject(PublicPaymentConfig::class.java)
+            }.getOrNull()
+        }
 
         var finalQrUrl = config.upiQrImageUrl.trim()
         var finalQrStoragePath = config.upiQrStoragePath.trim()
@@ -1673,8 +1677,13 @@ class GosalaRepository(
                 )
             }
             val uploaded = uploadRes.getOrThrow()
-            finalQrUrl = uploaded.photoUrl
-            finalQrStoragePath = uploaded.storagePath
+            finalQrUrl = uploaded.photoUrl.trim()
+            finalQrStoragePath = uploaded.storagePath.trim()
+            if (finalQrUrl.isBlank() || !CattlePhotoStorage.isCloudPhotoUri(finalQrUrl)) {
+                return Result.failure(
+                    IllegalStateException("UPI QR फोटो का क्लाउड URL प्राप्त नहीं हुआ। कृपया पुनः प्रयास करें।")
+                )
+            }
             if (oldStoragePath.isNotBlank() && oldStoragePath != finalQrStoragePath) {
                 CattlePhotoStorage.deletePaymentQrPhoto(oldStoragePath, oldQrUrl)
             }
@@ -1684,8 +1693,21 @@ class GosalaRepository(
             }
             finalQrUrl = ""
             finalQrStoragePath = ""
-        } else if (finalQrStoragePath.isBlank() && oldStoragePath.isNotBlank() && finalQrUrl == oldQrUrl) {
-            finalQrStoragePath = oldStoragePath
+        } else {
+            if (!CattlePhotoStorage.isCloudPhotoUri(finalQrUrl)) {
+                return Result.failure(
+                    IllegalArgumentException("UPI QR फोटो पथ अमान्य है। कृपया गैलरी से स्पष्ट QR फोटो चुनें।")
+                )
+            }
+            if (finalQrStoragePath.isBlank() && oldStoragePath.isNotBlank() && finalQrUrl == oldQrUrl) {
+                finalQrStoragePath = oldStoragePath
+            }
+        }
+
+        if (config.paymentsEnabled && cleanVpa.isBlank() && finalQrUrl.isBlank()) {
+            return Result.failure(
+                IllegalArgumentException("कृपया आधिकारिक UPI ID (VPA) दर्ज करें या UPI QR कोड फोटो अपलोड करें।")
+            )
         }
 
         val normalized = config.copy(
@@ -1700,7 +1722,8 @@ class GosalaRepository(
             bankIfscCode = cleanBankIfsc,
             bankBranch = cleanBankBranch,
             razorpayKeyId = cleanRzpKey,
-            functionsBaseUrl = cleanFuncUrl
+            functionsBaseUrl = cleanFuncUrl,
+            updatedBy = session.uid
         )
         return safeWrite("payment_config/public", OperationType.UPDATE) {
             configDocRef

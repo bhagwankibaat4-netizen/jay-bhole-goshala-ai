@@ -681,13 +681,22 @@ test('Phase 1 Online Donation: Routing (/donate), presets, anonymous masking, UP
   assert.equal(pausedCfg.paymentsEnabled, false);
   assert.equal(app.isWebRazorpayConfigured(pausedCfg), false);
 
-  // Reject unsafe non-HTTPS QR URL schemes cleanly
+  // Reject unsafe non-HTTPS QR URL schemes cleanly and resolve payment_qr storage path fallback
   const unsafeQrCfg = app.parsePublicPaymentConfigDoc({
     fields: {
       upiQrImageUrl: { stringValue: 'content://media/external/images/1' }
     }
   });
   assert.equal(unsafeQrCfg.upiQrImageUrl, '');
+
+  const storagePathFallbackCfg = app.parsePublicPaymentConfigDoc({
+    fields: {
+      upiVpa: { stringValue: 'jbgs@sbi' },
+      upiQrImageUrl: { stringValue: '' },
+      upiQrStoragePath: { stringValue: 'payment_qr/upi_qr_999.png' }
+    }
+  });
+  assert.ok(storagePathFallbackCfg.upiQrImageUrl.includes('payment_qr%2Fupi_qr_999.png'));
 
   // 6. hosting/index.html contains all /donate DOM anchors and zero Razorpay secrets
   const html = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
@@ -700,6 +709,7 @@ test('Phase 1 Online Donation: Routing (/donate), presets, anonymous masking, UP
     'donPresetGrid',
     'donAmountInput',
     'donAnonymousCheckbox',
+    'donCopyUpiBtn',
     'donUploadedQrImg',
     'donUpiQrCanvas',
     'donQrDownloadBtn',

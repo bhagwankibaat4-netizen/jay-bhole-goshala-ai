@@ -566,6 +566,40 @@ class GosalaViewModel(
         }
     }
 
+    suspend fun savePublicPaymentConfigWithResult(
+        config: PublicPaymentConfig,
+        language: AppLanguage,
+        context: Context? = null
+    ): Result<Unit> {
+        if (_isSubmitting.value) {
+            return Result.failure(
+                IllegalStateException(
+                    if (language == AppLanguage.HINDI) "कृपया प्रतीक्षा करें, पिछला कार्य चल रहा है।" else "Please wait, another save is in progress."
+                )
+            )
+        }
+        _isSubmitting.value = true
+        return try {
+            val res = repository.savePublicPaymentConfig(session, config, context)
+            res.fold(
+                onSuccess = {
+                    _toastMessage.tryEmit(
+                        if (language == AppLanguage.HINDI) "दान भुगतान सेटिंग्स सुरक्षित की गईं।" else "Donation payment settings saved."
+                    )
+                    syncSummarySnapshotIfPermitted()
+                    Result.success(Unit)
+                },
+                onFailure = { err ->
+                    val readable = friendlyHindiError(err, language)
+                    _toastMessage.tryEmit(readable)
+                    Result.failure(IllegalStateException(readable, err))
+                }
+            )
+        } finally {
+            _isSubmitting.value = false
+        }
+    }
+
     fun updateDonation(donation: Donation, language: AppLanguage) {
         runMutation(language, "दान विवरण अपडेट हुआ।", "Donation updated.") {
             repository.updateDonation(session, donation)

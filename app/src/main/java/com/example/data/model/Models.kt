@@ -1072,6 +1072,7 @@ data class PublicPaymentConfig(
     val razorpayEnabled: Boolean = false,
     val razorpayKeyId: String = "",
     val functionsBaseUrl: String = "https://us-central1-gen-lang-client-0821187064.cloudfunctions.net",
+    val updatedBy: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun isValidUpiVpa(): Boolean = UPI_VPA_REGEX.matches(upiVpa.trim())
@@ -1081,9 +1082,7 @@ data class PublicPaymentConfig(
     fun hasUploadedQrImage(): Boolean {
         val url = upiQrImageUrl.trim()
         return url.startsWith("https://", ignoreCase = true) ||
-            url.startsWith("http://", ignoreCase = true) ||
-            url.startsWith("content://", ignoreCase = true) ||
-            url.startsWith("file://", ignoreCase = true)
+            url.startsWith("http://", ignoreCase = true)
     }
 
     fun hasOfficialUpiOrQr(): Boolean = hasConfiguredUpi() || hasUploadedQrImage()
@@ -1118,6 +1117,39 @@ data class PublicPaymentConfig(
     fun isTestRazorpayMode(): Boolean = razorpayKeyId.trim().startsWith("rzp_test_")
 
     fun hasConfiguredRazorpay(): Boolean = paymentsEnabled && razorpayEnabled && isValidRazorpayKeyId()
+
+    fun validateForAdminSave(isHindi: Boolean): String? {
+        val cleanVpa = upiVpa.trim()
+        val cleanQr = upiQrImageUrl.trim()
+        val cleanAcc = bankAccountNumber.trim().replace(" ", "")
+        val cleanIfsc = bankIfscCode.trim().uppercase()
+        val cleanKey = razorpayKeyId.trim()
+
+        if (cleanVpa.isNotBlank() && !UPI_VPA_REGEX.matches(cleanVpa)) {
+            return if (isHindi) "मान्य आधिकारिक UPI ID (उदा. goshala@sbi) दर्ज करें।" else "Enter a valid UPI ID (e.g. goshala@sbi)."
+        }
+        if (paymentsEnabled && cleanVpa.isBlank() && cleanQr.isBlank()) {
+            return if (isHindi) {
+                "कृपया आधिकारिक UPI ID (VPA) दर्ज करें या UPI QR कोड फोटो अपलोड करें। खाली डेटा सेव नहीं किया जा सकता।"
+            } else {
+                "Please enter an official UPI ID (VPA) or upload a UPI QR Code photo before saving."
+            }
+        }
+        if (cleanAcc.isNotBlank() && !ACCOUNT_NUMBER_REGEX.matches(cleanAcc)) {
+            return if (isHindi) "मान्य बैंक खाता संख्या (6 से 24 अंक/अक्षर) दर्ज करें।" else "Enter a valid bank account number (6-24 characters)."
+        }
+        if (cleanIfsc.isNotBlank() && !IFSC_REGEX.matches(cleanIfsc)) {
+            return if (isHindi) "मान्य 11-अक्षरों का IFSC कोड (उदा. SBIN0001234) दर्ज करें।" else "Enter a valid 11-character IFSC code (e.g. SBIN0001234)."
+        }
+        if (razorpayEnabled && !RZP_KEY_REGEX.matches(cleanKey)) {
+            return if (isHindi) {
+                "Razorpay सक्रिय करने से पहले मान्य Public Key ID (rzp_test_... या rzp_live_...) दर्ज करें।"
+            } else {
+                "Valid Public Key ID (rzp_test_... or rzp_live_...) is required to enable Razorpay."
+            }
+        }
+        return null
+    }
 
     fun toSaveMap(updatedByUid: String = ""): Map<String, Any> = buildMap {
         put("paymentsEnabled", paymentsEnabled)
