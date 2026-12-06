@@ -40,9 +40,82 @@ class GosalaRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
-    private companion object {
-        const val TAG = "GosalaRepo"
+    companion object {
+        private const val TAG = "GosalaRepo"
+        private val VALID_PAYMENT_MODES = setOf("UPI", "RAZORPAY", "CASH", "ONLINE")
+        private val VALID_TX_STATUSES = setOf("PENDING", "CREATED", "SUCCESS", "FAILED", "REFUNDED")
+
+        fun buildPaymentTransactionMirrorMap(
+            payerUid: String,
+            donationId: String,
+            amountInr: Double,
+            paymentMode: String,
+            status: String = "PENDING",
+            idempotencyKey: String = "",
+            orderId: String = "",
+            paymentId: String = "",
+            paymentProviderRef: String = "",
+            createdAt: Any = FieldValue.serverTimestamp(),
+            updatedAt: Any = FieldValue.serverTimestamp()
+        ): Map<String, Any> {
+            val safeMode = paymentMode.trim().uppercase().takeIf { it in VALID_PAYMENT_MODES } ?: "UPI"
+            val safeStatus = status.trim().uppercase().takeIf { it in VALID_TX_STATUSES } ?: "PENDING"
+            val safeAmount = amountInr.coerceIn(1.0, 100_000_000.0)
+            return buildMap {
+                put("payerUid", payerUid.trim().take(128))
+                put("entityType", "DONATION")
+                put("entityId", donationId.trim().take(128))
+                put("amountInr", safeAmount)
+                put("amountPaise", (safeAmount * 100.0).toLong())
+                put("currency", "INR")
+                put("paymentMode", safeMode)
+                put("status", safeStatus)
+                if (idempotencyKey.isNotBlank()) put("idempotencyKey", idempotencyKey.trim().take(120))
+                if (orderId.isNotBlank()) put("orderId", orderId.trim().take(120))
+                if (paymentId.isNotBlank()) put("paymentId", paymentId.trim().take(120))
+                if (paymentProviderRef.isNotBlank()) put("paymentProviderRef", paymentProviderRef.trim().take(120))
+                put("createdAt", createdAt)
+                put("updatedAt", updatedAt)
+            }
+        }
+
+        fun buildDonationReceiptMirrorMap(
+            donationId: String,
+            donation: Donation,
+            verifiedByUid: String,
+            issuedAt: Any = FieldValue.serverTimestamp()
+        ): Map<String, Any> {
+            val safeDonationId = donationId.trim().take(128)
+            val safeDonorUid = donation.donorUid.trim().ifBlank { verifiedByUid.trim() }.take(128)
+            val safeReceiptNumber = donation.receiptNumber.trim()
+                .let { raw -> if (raw.length >= 3) raw else "JBGS-RCPT-${safeDonationId.take(12).ifBlank { "001" }}" }
+                .take(60)
+            val safeDonorName = donation.displayDonorName(isHindi = true).trim().ifBlank { "गौसेवक" }.take(100)
+            val safeActualName = if (donation.anonymous) "" else donation.donorName.trim().take(100)
+            val safeMode = donation.paymentMode.trim().uppercase().takeIf { it in VALID_PAYMENT_MODES } ?: "UPI"
+            val safeDateStr = donation.dateStr.trim().let { raw ->
+                if (raw.length >= 4) raw else QrAndExportUtils.todayIso()
+            }.take(30)
+            val safePaymentId = donation.paymentId.ifBlank { donation.paymentProviderRef }.trim().take(120)
+            return buildMap {
+                put("receiptNumber", safeReceiptNumber)
+                put("donationId", safeDonationId)
+                put("donorUid", safeDonorUid)
+                put("donorName", safeDonorName)
+                if (safeActualName.isNotBlank()) put("actualDonorName", safeActualName)
+                put("anonymous", donation.anonymous)
+                put("amountInr", donation.amountInr.coerceIn(1.0, 100_000_000.0))
+                put("purpose", donation.purpose.trim().ifBlank { "GAU_SEVA" }.take(100))
+                put("paymentMode", safeMode)
+                if (safePaymentId.isNotBlank()) put("paymentId", safePaymentId)
+                if (donation.orderId.isNotBlank()) put("orderId", donation.orderId.trim().take(120))
+                put("dateStr", safeDateStr)
+                if (verifiedByUid.isNotBlank()) put("verifiedBy", verifiedByUid.trim().take(128))
+                put("issuedAt", issuedAt)
+            }
+        }
     }
+
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -2672,81 +2745,6 @@ class GosalaRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, operationType, path)
             Result.failure(e)
-        }
-    }
-
-    companion object {
-        private val VALID_PAYMENT_MODES = setOf("UPI", "RAZORPAY", "CASH", "ONLINE")
-        private val VALID_TX_STATUSES = setOf("PENDING", "CREATED", "SUCCESS", "FAILED", "REFUNDED")
-
-        fun buildPaymentTransactionMirrorMap(
-            payerUid: String,
-            donationId: String,
-            amountInr: Double,
-            paymentMode: String,
-            status: String = "PENDING",
-            idempotencyKey: String = "",
-            orderId: String = "",
-            paymentId: String = "",
-            paymentProviderRef: String = "",
-            createdAt: Any = FieldValue.serverTimestamp(),
-            updatedAt: Any = FieldValue.serverTimestamp()
-        ): Map<String, Any> {
-            val safeMode = paymentMode.trim().uppercase().takeIf { it in VALID_PAYMENT_MODES } ?: "UPI"
-            val safeStatus = status.trim().uppercase().takeIf { it in VALID_TX_STATUSES } ?: "PENDING"
-            val safeAmount = amountInr.coerceIn(1.0, 100_000_000.0)
-            return buildMap {
-                put("payerUid", payerUid.trim().take(128))
-                put("entityType", "DONATION")
-                put("entityId", donationId.trim().take(128))
-                put("amountInr", safeAmount)
-                put("amountPaise", (safeAmount * 100.0).toLong())
-                put("currency", "INR")
-                put("paymentMode", safeMode)
-                put("status", safeStatus)
-                if (idempotencyKey.isNotBlank()) put("idempotencyKey", idempotencyKey.trim().take(120))
-                if (orderId.isNotBlank()) put("orderId", orderId.trim().take(120))
-                if (paymentId.isNotBlank()) put("paymentId", paymentId.trim().take(120))
-                if (paymentProviderRef.isNotBlank()) put("paymentProviderRef", paymentProviderRef.trim().take(120))
-                put("createdAt", createdAt)
-                put("updatedAt", updatedAt)
-            }
-        }
-
-        fun buildDonationReceiptMirrorMap(
-            donationId: String,
-            donation: Donation,
-            verifiedByUid: String,
-            issuedAt: Any = FieldValue.serverTimestamp()
-        ): Map<String, Any> {
-            val safeDonationId = donationId.trim().take(128)
-            val safeDonorUid = donation.donorUid.trim().ifBlank { verifiedByUid.trim() }.take(128)
-            val safeReceiptNumber = donation.receiptNumber.trim()
-                .let { raw -> if (raw.length >= 3) raw else "JBGS-RCPT-${safeDonationId.take(12).ifBlank { "001" }}" }
-                .take(60)
-            val safeDonorName = donation.displayDonorName(isHindi = true).trim().ifBlank { "गौसेवक" }.take(100)
-            val safeActualName = if (donation.anonymous) "" else donation.donorName.trim().take(100)
-            val safeMode = donation.paymentMode.trim().uppercase().takeIf { it in VALID_PAYMENT_MODES } ?: "UPI"
-            val safeDateStr = donation.dateStr.trim().let { raw ->
-                if (raw.length >= 4) raw else QrAndExportUtils.todayIso()
-            }.take(30)
-            val safePaymentId = donation.paymentId.ifBlank { donation.paymentProviderRef }.trim().take(120)
-            return buildMap {
-                put("receiptNumber", safeReceiptNumber)
-                put("donationId", safeDonationId)
-                put("donorUid", safeDonorUid)
-                put("donorName", safeDonorName)
-                if (safeActualName.isNotBlank()) put("actualDonorName", safeActualName)
-                put("anonymous", donation.anonymous)
-                put("amountInr", donation.amountInr.coerceIn(1.0, 100_000_000.0))
-                put("purpose", donation.purpose.trim().ifBlank { "GAU_SEVA" }.take(100))
-                put("paymentMode", safeMode)
-                if (safePaymentId.isNotBlank()) put("paymentId", safePaymentId)
-                if (donation.orderId.isNotBlank()) put("orderId", donation.orderId.trim().take(120))
-                put("dateStr", safeDateStr)
-                if (verifiedByUid.isNotBlank()) put("verifiedBy", verifiedByUid.trim().take(128))
-                put("issuedAt", issuedAt)
-            }
         }
     }
 }
