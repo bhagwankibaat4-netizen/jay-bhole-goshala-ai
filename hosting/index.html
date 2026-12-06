@@ -498,6 +498,7 @@
             </div>
 
             <div class="section-heading" id="donModeHeading">2. भुगतान माध्यम</div>
+            <div id="donPaymentsPausedBox" class="donate-alert hidden" role="status"></div>
             <div class="amount-chip-grid" role="group" aria-label="Payment Mode">
               <button type="button" id="donModeUpiBtn" class="amount-chip active">UPI / QR कोड</button>
               <button type="button" id="donModeRazorpayBtn" class="amount-chip">ऑनलाइन गेटवे (Razorpay)</button>
@@ -506,14 +507,21 @@
             <div id="donUpiPanel" class="upi-qr-panel">
               <div id="donUpiConfiguredBox" class="hidden">
                 <p id="donUpiIdDisplay" class="upi-vpa-label"></p>
-                <div class="qr-canvas-wrap upi-qr-center">
+                <div id="donUploadedQrWrap" class="hidden upi-qr-center">
+                  <img id="donUploadedQrImg" class="don-uploaded-qr-img" src="" alt="Goshala Official UPI QR Code" />
+                </div>
+                <div id="donCanvasQrWrap" class="qr-canvas-wrap upi-qr-center">
                   <canvas id="donUpiQrCanvas" width="160" height="160" aria-label="Goshala UPI QR Code"></canvas>
                 </div>
-                <a id="donUpiDeepLinkBtn" href="#" class="btn btn-outline btn-small">UPI ऐप से भुगतान करें</a>
+                <div class="upi-action-row">
+                  <a id="donUpiDeepLinkBtn" href="#" class="btn btn-outline btn-small">UPI ऐप से भुगतान करें</a>
+                  <button id="donQrDownloadBtn" type="button" class="btn btn-outline btn-small">QR डाउनलोड</button>
+                  <button id="donQrShareBtn" type="button" class="btn btn-outline btn-small">QR शेयर करें</button>
+                </div>
               </div>
               <p id="donUpiNoticeBox" class="donate-notice-text"></p>
               <div class="donate-field">
-                <label for="donUtrInput" id="donUtrLabel">UPI UTR / ट्रांजेक्शन संदर्भ संख्या *</label>
+                <label for="donUtrInput" id="donUtrLabel">UPI / बैंक UTR संदर्भ संख्या *</label>
                 <input id="donUtrInput" type="text" maxlength="80" class="donate-input" placeholder="उदा. 432198765432" />
               </div>
             </div>
@@ -521,6 +529,21 @@
             <div id="donRazorpayPanel" class="upi-qr-panel hidden">
               <p id="donRazorpayNotice" class="donate-notice-text"></p>
               <div id="donGatewayStatusBox" class="donate-alert hidden"></div>
+            </div>
+
+            <div id="donBankDetailsBox" class="bank-details-panel hidden">
+              <div class="section-heading" id="donBankHeading">आधिकारिक बैंक खाता विवरण (NEFT / IMPS)</div>
+              <div class="bank-detail-grid">
+                <div class="detail-cell"><div class="detail-label" id="donBankHolderLbl">खाता धारक</div><div id="donBankHolderVal" class="detail-value">--</div></div>
+                <div class="detail-cell"><div class="detail-label" id="donBankNameLbl">बैंक का नाम</div><div id="donBankNameVal" class="detail-value">--</div></div>
+                <div class="detail-cell"><div class="detail-label" id="donBankAccLbl">खाता संख्या</div><div id="donBankAccVal" class="detail-value">--</div></div>
+                <div class="detail-cell"><div class="detail-label" id="donBankIfscLbl">IFSC कोड</div><div id="donBankIfscVal" class="detail-value">--</div></div>
+                <div class="detail-cell full-span"><div class="detail-label" id="donBankBranchLbl">बैंक शाखा</div><div id="donBankBranchVal" class="detail-value">--</div></div>
+              </div>
+              <div class="upi-action-row">
+                <button id="donCopyAccBtn" type="button" class="btn btn-outline btn-small">खाता सं. कॉपी</button>
+                <button id="donCopyIfscBtn" type="button" class="btn btn-outline btn-small">IFSC कॉपी</button>
+              </div>
             </div>
 
             <p id="donFormError" class="lookup-error hidden" role="alert"></p>

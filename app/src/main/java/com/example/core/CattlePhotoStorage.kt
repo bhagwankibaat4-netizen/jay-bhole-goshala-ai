@@ -65,6 +65,10 @@ object CattlePhotoStorage {
     @Volatile
     var testProductPhotoUploader: (suspend (productId: String, localUri: String) -> Result<UploadedCowPhoto>)? = null
 
+    /** Optional test hook to intercept Donation UPI QR uploads in unit tests without live network. */
+    @Volatile
+    var testPaymentQrUploader: (suspend (localUri: String) -> Result<UploadedCowPhoto>)? = null
+
     fun registerFirestore(db: FirebaseFirestore) {
         registeredDb = db
     }
@@ -570,6 +574,85 @@ object CattlePhotoStorage {
         if (trimmed.isBlank() || !trimmed.contains("product_photos", ignoreCase = true)) return
         runCatching {
             FirebaseStorage.getInstance().getReferenceFromUrl(trimmed).delete().await()
+        }
+    }
+
+    /**
+     * Uploads an Admin-selected official Donation UPI QR Code image to Firebase Storage
+     * (`payment_qr/upi_qr_{ts}.jpg`) using crisp high-quality JPEG so QR patterns scan cleanly.
+     */
+    suspend fun uploadPaymentQrPhoto(
+        context: Context?,
+        sourceUriString: String
+    ): Result<UploadedCowPhoto> {
+        val trimmed = sourceUriString.trim()
+        if (trimmed.isBlank() || isCloudPhotoUri(trimmed)) {
+            return Result.success(UploadedCowPhoto(photoUrl = trimmed, storagePath = ""))
+        }
+
+        testPaymentQrUploader?.let { hook ->
+            return hook(trimmed)
+        }
+
+        if (context == null) {
+            return Result.failure(IllegalStateException("QR कोड फोटो पढ़ने के लिए ऐप कॉन्टेक्स्ट उपलब्ध नहीं है।"))
+        }
+
+        val sourceUri = runCatching { Uri.parse(trimmed) }.getOrNull()
+            ?: return Result.failure(IllegalArgumentException("अमान्य QR कोड फोटो पथ।"))
+
+        val qrJpeg = withContext(Dispatchers.IO) {
+            compressUriToJpeg(context, sourceUri, 1080, 92)
+        } ?: return Result.failure(IllegalStateException("चुनी गई QR कोड फोटो पढ़ी नहीं जा सकी। कृपया दूसरी स्पष्ट फोटो चुनें।"))
+
+        val version = System.currentTimeMillis()
+        val storagePath = "payment_qr/upi_qr_$version.jpg"
+
+        return try {
+            val downloadUrl = withTimeout(15_000L) {
+                val ref = FirebaseStorage.getInstance().reference.child(storagePath)
+                val metadata = StorageMetadata.Builder()
+                    .setContentType("image/jpeg")
+                    .setCustomMetadata("module", "donation_payment_qr")
+                    .build()
+                ref.putBytes(qrJpeg, metadata).await()
+                ref.downloadUrl.await().toString()
+            }
+            Result.success(
+                UploadedCowPhoto(
+                    photoUrl = downloadUrl,
+                    storagePath = storagePath
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Donation UPI QR upload failed: ${e.message}")
+            Result.failure(
+                IllegalStateException(
+                    "UPI QR कोड फोटो Firebase Storage पर अपलोड नहीं हो सकी। कृपया इंटरनेट व Storage नियम जांचकर पुनः प्रयास करें।",
+                    e
+                )
+            )
+        }
+    }
+
+    /**
+     * Best-effort cleanup of a replaced or removed Firebase Storage Donation QR image (`payment_qr/...`).
+     */
+    suspend fun deletePaymentQrPhoto(storagePath: String?, photoUrl: String? = null) {
+        val cleanPath = storagePath?.trim().orEmpty()
+        if (cleanPath.startsWith("payment_qr/")) {
+            runCatching {
+                FirebaseStorage.getInstance().reference.child(cleanPath).delete().await()
+            }
+            return
+        }
+        val cleanUrl = photoUrl?.trim().orEmpty()
+        if (cleanUrl.contains("payment_qr", ignoreCase = true) && cleanUrl.startsWith("https://", ignoreCase = true)) {
+            runCatching {
+                FirebaseStorage.getInstance().getReferenceFromUrl(cleanUrl).delete().await()
+            }
         }
     }
 

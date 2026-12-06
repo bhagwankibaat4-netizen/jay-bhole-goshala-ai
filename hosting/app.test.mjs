@@ -636,22 +636,58 @@ test('Phase 1 Online Donation: Routing (/donate), presets, anonymous masking, UP
   assert.equal(decodedWa.includes('अमित शर्मा'), false, 'Anonymous donor real name must never leak in WhatsApp receipt');
   assert.ok(decodedWa.includes('pay_verified123'));
 
-  // 5. Public payment_config parser reads non-secret fields cleanly
+  // 5. Public payment_config parser reads non-secret fields cleanly (including Bank Details, QR URL & paymentsEnabled)
   const parsedCfg = app.parsePublicPaymentConfigDoc({
     fields: {
+      paymentsEnabled: { booleanValue: true },
       upiVpa: { stringValue: 'jbgs@sbi' },
       upiPayeeName: { stringValue: 'Jay Bhole Gosala Samiti' },
+      upiQrImageUrl: { stringValue: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0821187064.firebasestorage.app/o/payment_qr%2Fupi_qr_1.jpg?alt=media' },
+      bankAccountHolderName: { stringValue: 'Jay Bhole Gosala Samiti' },
+      bankName: { stringValue: 'State Bank of India' },
+      bankAccountNumber: { stringValue: '123456789012' },
+      bankIfscCode: { stringValue: 'sbin0001234' },
+      bankBranch: { stringValue: 'Porsa' },
       razorpayEnabled: { booleanValue: true },
       razorpayKeyId: { stringValue: 'rzp_live_123456' }
     }
   });
+  assert.equal(parsedCfg.paymentsEnabled, true);
   assert.equal(parsedCfg.upiVpa, 'jbgs@sbi');
+  assert.ok(parsedCfg.upiQrImageUrl.startsWith('https://'));
+  assert.equal(parsedCfg.bankAccountHolderName, 'Jay Bhole Gosala Samiti');
+  assert.equal(parsedCfg.bankName, 'State Bank of India');
+  assert.equal(parsedCfg.bankAccountNumber, '123456789012');
+  assert.equal(parsedCfg.bankIfscCode, 'SBIN0001234');
+  assert.equal(parsedCfg.bankBranch, 'Porsa');
   assert.equal(parsedCfg.razorpayEnabled, true);
   assert.equal(parsedCfg.razorpayKeyId, 'rzp_live_123456');
+  assert.equal(app.hasWebOfficialUpiOrQr(parsedCfg), true);
+  assert.equal(app.hasWebAnyBankInfo(parsedCfg), true);
   assert.equal(app.isWebRazorpayConfigured(parsedCfg), true);
   assert.equal(app.isWebRazorpayConfigured(app.parsePublicPaymentConfigDoc(null)), false);
   assert.equal(app.isWebRazorpayConfigured({ razorpayEnabled: false, razorpayKeyId: 'rzp_live_123456' }), false);
+  assert.equal(app.isWebRazorpayConfigured({ paymentsEnabled: false, razorpayEnabled: true, razorpayKeyId: 'rzp_live_123456' }), false);
   assert.equal(app.isWebRazorpayConfigured({ razorpayEnabled: true, razorpayKeyId: '' }), false);
+
+  const pausedCfg = app.parsePublicPaymentConfigDoc({
+    fields: {
+      paymentsEnabled: { booleanValue: false },
+      upiVpa: { stringValue: 'jbgs@sbi' },
+      razorpayEnabled: { booleanValue: true },
+      razorpayKeyId: { stringValue: 'rzp_test_123456' }
+    }
+  });
+  assert.equal(pausedCfg.paymentsEnabled, false);
+  assert.equal(app.isWebRazorpayConfigured(pausedCfg), false);
+
+  // Reject unsafe non-HTTPS QR URL schemes cleanly
+  const unsafeQrCfg = app.parsePublicPaymentConfigDoc({
+    fields: {
+      upiQrImageUrl: { stringValue: 'content://media/external/images/1' }
+    }
+  });
+  assert.equal(unsafeQrCfg.upiQrImageUrl, '');
 
   // 6. hosting/index.html contains all /donate DOM anchors and zero Razorpay secrets
   const html = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
@@ -660,10 +696,17 @@ test('Phase 1 Online Donation: Routing (/donate), presets, anonymous masking, UP
     'navDonateBtn',
     'homeDonateCtaBtn',
     'donateSection',
+    'donPaymentsPausedBox',
     'donPresetGrid',
     'donAmountInput',
     'donAnonymousCheckbox',
+    'donUploadedQrImg',
     'donUpiQrCanvas',
+    'donQrDownloadBtn',
+    'donQrShareBtn',
+    'donBankDetailsBox',
+    'donBankAccVal',
+    'donBankIfscVal',
     'donPendingCard',
     'donReceiptCard',
     'rcptWhatsappBtn'

@@ -427,11 +427,20 @@ service cloud.firestore {
 
     function isValidPaymentConfig(data) {
       return data.keys().hasOnly([
-               'upiVpa', 'upiPayeeName', 'razorpayEnabled',
-               'razorpayKeyId', 'functionsBaseUrl', 'updatedBy', 'updatedAt'
+               'paymentsEnabled', 'upiVpa', 'upiPayeeName', 'upiQrImageUrl', 'upiQrStoragePath',
+               'bankAccountHolderName', 'bankName', 'bankAccountNumber', 'bankIfscCode', 'bankBranch',
+               'razorpayEnabled', 'razorpayKeyId', 'functionsBaseUrl', 'updatedBy', 'updatedAt'
              ]) &&
+             (!('paymentsEnabled' in data) || data.paymentsEnabled is bool) &&
              isOptString(data, 'upiVpa', 120) &&
              isOptString(data, 'upiPayeeName', 120) &&
+             isOptString(data, 'upiQrImageUrl', 2000) &&
+             isOptString(data, 'upiQrStoragePath', 300) &&
+             isOptString(data, 'bankAccountHolderName', 120) &&
+             isOptString(data, 'bankName', 120) &&
+             isOptString(data, 'bankAccountNumber', 40) &&
+             isOptString(data, 'bankIfscCode', 20) &&
+             isOptString(data, 'bankBranch', 120) &&
              (!('razorpayEnabled' in data) || data.razorpayEnabled is bool) &&
              isOptString(data, 'razorpayKeyId', 120) &&
              isOptString(data, 'functionsBaseUrl', 300) &&

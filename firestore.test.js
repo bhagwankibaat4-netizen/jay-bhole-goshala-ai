@@ -2353,11 +2353,19 @@ test("Donation Phase 1 security: public cannot forge receipts or SUCCESS payment
   }).firestore();
   const unauthDb = testEnv.unauthenticatedContext().firestore();
 
-  // 1. Admin writes payment_config/public -> public & unauthenticated can read, non-admin CANNOT write
+  // 1. Admin writes payment_config/public -> public & unauthenticated can read, non-admin (public & staff) CANNOT write
   await assertSucceeds(
     adminDb.collection("payment_config").doc("public").set({
+      paymentsEnabled: true,
       upiVpa: "jaybhole@upi",
       upiPayeeName: "Jay Bhole Gosala Samiti",
+      upiQrImageUrl: "https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0821187064.firebasestorage.app/o/payment_qr%2Fupi_qr.jpg?alt=media",
+      upiQrStoragePath: "payment_qr/upi_qr.jpg",
+      bankAccountHolderName: "Jay Bhole Gosala Samiti",
+      bankName: "State Bank of India",
+      bankAccountNumber: "123456789012",
+      bankIfscCode: "SBIN0001234",
+      bankBranch: "Porsa, Morena",
       razorpayEnabled: false,
       razorpayKeyId: "",
       functionsBaseUrl: "https://us-central1-gen-lang-client-0821187064.cloudfunctions.net",
@@ -2370,6 +2378,17 @@ test("Donation Phase 1 security: public cannot forge receipts or SUCCESS payment
   await assertFails(
     publicDb.collection("payment_config").doc("public").set({
       upiVpa: "hacker@upi",
+      updatedAt: pastDate(500),
+    })
+  );
+  const staffDb = testEnv.authenticatedContext("staff_no_payment_edit", {
+    email: "staff_donations@goshala.org",
+    email_verified: true,
+  }).firestore();
+  await assertFails(
+    staffDb.collection("payment_config").doc("public").set({
+      paymentsEnabled: false,
+      bankAccountNumber: "999999999999",
       updatedAt: pastDate(500),
     })
   );

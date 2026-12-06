@@ -1,5 +1,6 @@
 package com.example.core
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -12,7 +13,13 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import com.example.R
 import com.example.data.model.Cattle
 import com.example.data.model.Donation
@@ -1276,5 +1283,108 @@ object QrAndExportUtils {
                 )
             )
         }
+    }
+
+    /**
+     * Loads the active Goshala Donation QR code as a Bitmap for download or sharing:
+     * uses Admin-uploaded official QR URL when available, otherwise generates from the official UPI URI.
+     */
+    suspend fun loadDonationQrBitmapForExport(
+        context: Context,
+        uploadedQrUrl: String,
+        fallbackUpiUri: String
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        val cleanUrl = uploadedQrUrl.trim()
+        if (cleanUrl.startsWith("https://", ignoreCase = true) || cleanUrl.startsWith("http://", ignoreCase = true)) {
+            val netBmp = runCatching {
+                withTimeout(10_000L) {
+                    val conn = java.net.URL(cleanUrl).openConnection() as java.net.HttpURLConnection
+                    conn.connectTimeout = 8_000
+                    conn.readTimeout = 8_000
+                    conn.instanceFollowRedirects = true
+                    try {
+                        if (conn.responseCode in 200..299) {
+                            conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                        } else null
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+            }.getOrNull()
+            if (netBmp != null) return@withContext netBmp
+        } else if (cleanUrl.startsWith("content://", ignoreCase = true) || cleanUrl.startsWith("file://", ignoreCase = true)) {
+            val localBmp = runCatching {
+                context.contentResolver.openInputStream(Uri.parse(cleanUrl))?.use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+            if (localBmp != null) return@withContext localBmp
+        }
+        val cleanUri = fallbackUpiUri.trim()
+        if (cleanUri.isNotBlank()) {
+            runCatching { generateQrBitmap(cleanUri, 720) }.getOrNull()
+        } else null
+    }
+
+    /**
+     * Saves the Donation QR Bitmap to cache (for FileProvider) and also inserts into MediaStore Pictures
+     * on Android 10+ so donors can open it from Gallery/Downloads without any storage permissions.
+     */
+    fun saveDonationQrBitmap(context: Context, bitmap: Bitmap, fileNamePrefix: String = "JayBholeGoshala_UPI_QR"): Result<File> {
+        return try {
+            val qrDir = File(context.cacheDir, "reports").apply { mkdirs() }
+            val safeName = fileNamePrefix.replace(Regex("[^A-Za-z0-9_\\-]"), "_")
+            val fileName = "${safeName}_${System.currentTimeMillis()}.png"
+            val outFile = File(qrDir, fileName)
+            FileOutputStream(outFile).use { fos ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runCatching {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/JayBholeGosala")
+                    }
+                    val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    if (uri != null) {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        }
+                    }
+                }
+            }
+            Result.success(outFile)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Shares the Donation QR Bitmap along with official Goshala UPI & bank details.
+     */
+    fun shareDonationQrBitmap(
+        context: Context,
+        bitmap: Bitmap,
+        payeeName: String,
+        upiVpa: String,
+        bankSummary: String,
+        language: AppLanguage
+    ) {
+        val saved = saveDonationQrBitmap(context, bitmap).getOrNull() ?: return
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", saved)
+        val caption = buildString {
+            appendLine(payeeName.ifBlank { GosalaBrand.NAME_HI })
+            if (upiVpa.isNotBlank()) appendLine("${str(language, "आधिकारिक UPI ID", "Official UPI ID")}: $upiVpa")
+            if (bankSummary.isNotBlank()) appendLine(bankSummary)
+            append("${str(language, "ऑनलाइन दान पोर्टल", "Online Donation Portal")}: $PUBLIC_HOSTING_BASE_URL/donate")
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, caption)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(
+            Intent.createChooser(intent, str(language, "गौशाला दान QR कोड शेयर करें", "Share Goshala Donation QR Code"))
+        )
     }
 }

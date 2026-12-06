@@ -556,9 +556,13 @@ class GosalaViewModel(
         }
     }
 
-    fun savePublicPaymentConfig(config: PublicPaymentConfig, language: AppLanguage) {
-        runMutation(language, "UPI / पेमेंट सेटिंग्स सुरक्षित की गईं।", "Payment settings saved.") {
-            repository.savePublicPaymentConfig(session, config)
+    fun savePublicPaymentConfig(
+        config: PublicPaymentConfig,
+        language: AppLanguage,
+        context: Context? = null
+    ) {
+        runMutation(language, "दान भुगतान सेटिंग्स सुरक्षित की गईं।", "Donation payment settings saved.") {
+            repository.savePublicPaymentConfig(session, config, context)
         }
     }
 

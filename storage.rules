@@ -102,6 +102,15 @@ service firebase.storage {
       allow delete: if isAdminInDb();
     }
 
+    // 4. Official Donation UPI QR Code images:
+    // - Read: Public (needed for donors on Android & Web /donate page).
+    // - Create/Update/Delete: Authorized Admin ONLY (valid <=5MB image).
+    match /payment_qr/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdminInDb() && isValidImageUpload();
+      allow delete: if isAdminInDb();
+    }
+
     // Strict default deny for all other paths
     match /{allPaths=**} {
       allow read, write: if false;

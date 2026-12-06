@@ -1619,24 +1619,91 @@ class GosalaRepository(
             }
             .flowOn(Dispatchers.Default)
 
-    suspend fun savePublicPaymentConfig(session: UserSession, config: PublicPaymentConfig): Result<Unit> {
+    suspend fun savePublicPaymentConfig(
+        session: UserSession,
+        config: PublicPaymentConfig,
+        context: Context? = null
+    ): Result<Unit> {
         if (session.role != UserRole.ADMIN) {
             return Result.failure(SecurityException("भुगतान सेटिंग्स केवल Admin बदल सकते हैं।"))
         }
-        val normalized = config.copy(
-            upiVpa = config.upiVpa.trim(),
-            upiPayeeName = config.upiPayeeName.trim().ifBlank { "Jay Bhole Gosala Samiti" },
-            razorpayKeyId = config.razorpayKeyId.trim(),
-            functionsBaseUrl = config.functionsBaseUrl.trim()
-        )
-        if (normalized.upiVpa.isNotBlank() && !normalized.isValidUpiVpa()) {
+        val cleanVpa = config.upiVpa.trim()
+        val cleanPayee = config.upiPayeeName.trim().ifBlank { "Jay Bhole Gosala Samiti" }
+        val cleanBankHolder = config.bankAccountHolderName.trim()
+        val cleanBankName = config.bankName.trim()
+        val cleanBankAcc = config.bankAccountNumber.trim().replace(" ", "")
+        val cleanBankIfsc = config.bankIfscCode.trim().uppercase()
+        val cleanBankBranch = config.bankBranch.trim()
+        val cleanRzpKey = config.razorpayKeyId.trim()
+        val cleanFuncUrl = config.functionsBaseUrl.trim()
+
+        if (cleanVpa.isNotBlank() && !PublicPaymentConfig.UPI_VPA_REGEX.matches(cleanVpa)) {
             return Result.failure(IllegalArgumentException("मान्य आधिकारिक UPI ID (उदा. goshala@sbi) दर्ज करें।"))
         }
-        if (normalized.razorpayEnabled && !normalized.isValidRazorpayKeyId()) {
+        if (cleanBankAcc.isNotBlank() && !PublicPaymentConfig.ACCOUNT_NUMBER_REGEX.matches(cleanBankAcc)) {
+            return Result.failure(IllegalArgumentException("मान्य बैंक खाता संख्या (6 से 24 अंक/अक्षर) दर्ज करें।"))
+        }
+        if (cleanBankIfsc.isNotBlank() && !PublicPaymentConfig.IFSC_REGEX.matches(cleanBankIfsc)) {
+            return Result.failure(IllegalArgumentException("मान्य 11-अक्षरों का IFSC कोड (उदा. SBIN0001234) दर्ज करें।"))
+        }
+        if (config.razorpayEnabled && !PublicPaymentConfig.RZP_KEY_REGEX.matches(cleanRzpKey)) {
             return Result.failure(IllegalArgumentException("Razorpay सक्रिय करने से पहले मान्य Public Key ID (rzp_test_... या rzp_live_...) दर्ज करें।"))
         }
+
+        val configDocRef = db.collection("payment_config").document("public")
+        val previousConfig = runCatching {
+            configDocRef.get().await().toObject(PublicPaymentConfig::class.java)
+        }.getOrNull()
+
+        var finalQrUrl = config.upiQrImageUrl.trim()
+        var finalQrStoragePath = config.upiQrStoragePath.trim()
+        val oldStoragePath = previousConfig?.upiQrStoragePath?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: config.upiQrStoragePath.trim()
+        val oldQrUrl = previousConfig?.upiQrImageUrl?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: ""
+
+        if (CattlePhotoStorage.isLocalDeviceUri(finalQrUrl)) {
+            val uploadRes = CattlePhotoStorage.uploadPaymentQrPhoto(context, finalQrUrl)
+            if (uploadRes.isFailure) {
+                return Result.failure(
+                    uploadRes.exceptionOrNull()
+                        ?: IllegalStateException("UPI QR फोटो अपलोड नहीं हो सकी।")
+                )
+            }
+            val uploaded = uploadRes.getOrThrow()
+            finalQrUrl = uploaded.photoUrl
+            finalQrStoragePath = uploaded.storagePath
+            if (oldStoragePath.isNotBlank() && oldStoragePath != finalQrStoragePath) {
+                CattlePhotoStorage.deletePaymentQrPhoto(oldStoragePath, oldQrUrl)
+            }
+        } else if (finalQrUrl.isBlank()) {
+            if (oldStoragePath.isNotBlank() || oldQrUrl.isNotBlank()) {
+                CattlePhotoStorage.deletePaymentQrPhoto(oldStoragePath, oldQrUrl)
+            }
+            finalQrUrl = ""
+            finalQrStoragePath = ""
+        } else if (finalQrStoragePath.isBlank() && oldStoragePath.isNotBlank() && finalQrUrl == oldQrUrl) {
+            finalQrStoragePath = oldStoragePath
+        }
+
+        val normalized = config.copy(
+            paymentsEnabled = config.paymentsEnabled,
+            upiVpa = cleanVpa,
+            upiPayeeName = cleanPayee,
+            upiQrImageUrl = finalQrUrl,
+            upiQrStoragePath = finalQrStoragePath,
+            bankAccountHolderName = cleanBankHolder,
+            bankName = cleanBankName,
+            bankAccountNumber = cleanBankAcc,
+            bankIfscCode = cleanBankIfsc,
+            bankBranch = cleanBankBranch,
+            razorpayKeyId = cleanRzpKey,
+            functionsBaseUrl = cleanFuncUrl
+        )
         return safeWrite("payment_config/public", OperationType.UPDATE) {
-            db.collection("payment_config").document("public")
+            configDocRef
                 .set(normalized.toSaveMap(updatedByUid = session.uid))
                 .await()
             logAudit(
@@ -1644,7 +1711,7 @@ class GosalaRepository(
                 action = "UPDATE",
                 module = "donations",
                 entityId = "payment_config_public",
-                summary = "Updated UPI/Razorpay config (upiSet=${normalized.upiVpa.isNotBlank()}, razorpay=${normalized.razorpayEnabled})"
+                summary = "Updated Donation Payment Settings (enabled=${normalized.paymentsEnabled}, upiSet=${normalized.upiVpa.isNotBlank()}, qrUploaded=${normalized.hasUploadedQrImage()}, bankSet=${normalized.hasAnyBankInfo()}, razorpay=${normalized.razorpayEnabled})"
             )
         }
     }

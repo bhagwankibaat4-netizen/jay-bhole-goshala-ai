@@ -11,6 +11,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -60,6 +63,7 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GosalaAsyncResourceImage
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.DataUiState
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.UUID
 
@@ -567,6 +571,7 @@ private fun DonationTabContent(
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
     val isHindi = language == AppLanguage.HINDI
 
     var donorName by remember(session.displayName) { mutableStateOf(session.displayName) }
@@ -915,13 +920,34 @@ private fun DonationTabContent(
                             }
                         }
 
-                        if (paymentMode == "UPI") {
+                        if (!publicPaymentConfig.paymentsEnabled) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = SoftRedTint,
+                                border = BorderStroke(1.dp, AlertRed.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth().testTag("donation_payments_paused_notice")
+                            ) {
+                                Text(
+                                    text = str(
+                                        language,
+                                        "गौशाला द्वारा दान भुगतान सुविधा अस्थायी रूप से बंद (Paused) की गई है। Admin द्वारा चालू किए जाने के बाद पुनः प्रयास करें।",
+                                        "Donation payments are temporarily paused by Admin. Please try again once re-enabled."
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AlertRed,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        } else if (paymentMode == "UPI") {
+                            val hasUpiOrQr = publicPaymentConfig.hasOfficialUpiOrQr()
+                            val hasUploadedQr = publicPaymentConfig.hasUploadedQrImage()
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (publicPaymentConfig.hasConfiguredUpi()) SoftGreenTint.copy(alpha = 0.6f) else SoftGoldTint.copy(alpha = 0.7f),
+                                color = if (hasUpiOrQr) SoftGreenTint.copy(alpha = 0.6f) else SoftGoldTint.copy(alpha = 0.7f),
                                 border = BorderStroke(
                                     1.dp,
-                                    if (publicPaymentConfig.hasConfiguredUpi()) ForestGreen.copy(alpha = 0.25f) else Saffron.copy(alpha = 0.4f)
+                                    if (hasUpiOrQr) ForestGreen.copy(alpha = 0.25f) else Saffron.copy(alpha = 0.4f)
                                 ),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -930,49 +956,90 @@ private fun DonationTabContent(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    if (publicPaymentConfig.hasConfiguredUpi()) {
+                                    if (hasUpiOrQr) {
                                         Text(
                                             text = publicPaymentConfig.upiPayeeName.ifBlank { GosalaBrand.NAME_EN },
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = ForestGreen
                                         )
-                                        Text(
-                                            text = "${str(language, "आधिकारिक UPI ID", "Official UPI ID")}: ${publicPaymentConfig.upiVpa}",
-                                            fontWeight = FontWeight.Bold,
-                                            color = ForestGreen
-                                        )
-                                        Text(
-                                            text = "${str(language, "विवरण / संदर्भ", "Ref / Note")}: Jay Bhole Gosala - $purpose ($upiTxRef)",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        upiQrBitmap?.let { bmp ->
-                                            Image(
-                                                bitmap = bmp.asImageBitmap(),
-                                                contentDescription = "Goshala UPI QR Code",
-                                                modifier = Modifier
-                                                    .size(170.dp)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(Color.White)
-                                                    .padding(6.dp)
-                                                    .testTag("donation_upi_qr_image")
+                                        if (publicPaymentConfig.hasConfiguredUpi()) {
+                                            Text(
+                                                text = "${str(language, "आधिकारिक UPI ID", "Official UPI ID")}: ${publicPaymentConfig.upiVpa}",
+                                                fontWeight = FontWeight.Bold,
+                                                color = ForestGreen
+                                            )
+                                            Text(
+                                                text = "${str(language, "विवरण / संदर्भ", "Ref / Note")}: Jay Bhole Gosala - $purpose ($upiTxRef)",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    clipboardManager.setText(AnnotatedString(publicPaymentConfig.upiVpa))
-                                                    Toast.makeText(
-                                                        context,
-                                                        str(language, "UPI ID कॉपी हो गई", "UPI ID copied"),
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
-                                                }
+                                        if (hasUploadedQr) {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = Color.White,
+                                                border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.2f))
                                             ) {
-                                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text(str(language, "UPI कॉपी करें", "Copy UPI"))
+                                                AsyncImage(
+                                                    model = publicPaymentConfig.upiQrImageUrl,
+                                                    contentDescription = "Goshala Official UPI QR Code",
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier
+                                                        .size(190.dp)
+                                                        .padding(8.dp)
+                                                        .testTag("donation_uploaded_qr_image")
+                                                )
+                                            }
+                                            Text(
+                                                text = str(language, "आधिकारिक अपलोड किया गया UPI QR कोड", "Official Uploaded UPI QR Code"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ForestGreen,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        } else {
+                                            upiQrBitmap?.let { bmp ->
+                                                Image(
+                                                    bitmap = bmp.asImageBitmap(),
+                                                    contentDescription = "Goshala UPI QR Code",
+                                                    modifier = Modifier
+                                                        .size(170.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(Color.White)
+                                                        .padding(6.dp)
+                                                        .testTag("donation_upi_qr_image")
+                                                )
+                                            }
+                                        }
+                                        val bankShareSummary = remember(publicPaymentConfig) {
+                                            if (!publicPaymentConfig.hasAnyBankInfo()) "" else buildString {
+                                                appendLine("${str(language, "बैंक खाता विवरण", "Bank Details")}:")
+                                                if (publicPaymentConfig.bankAccountHolderName.isNotBlank()) appendLine(publicPaymentConfig.bankAccountHolderName)
+                                                if (publicPaymentConfig.bankName.isNotBlank()) appendLine(publicPaymentConfig.bankName)
+                                                if (publicPaymentConfig.bankAccountNumber.isNotBlank()) appendLine("A/C: ${publicPaymentConfig.bankAccountNumber}")
+                                                if (publicPaymentConfig.bankIfscCode.isNotBlank()) append("IFSC: ${publicPaymentConfig.bankIfscCode}")
+                                            }.trim()
+                                        }
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            if (publicPaymentConfig.hasConfiguredUpi()) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        clipboardManager.setText(AnnotatedString(publicPaymentConfig.upiVpa))
+                                                        Toast.makeText(
+                                                            context,
+                                                            str(language, "UPI ID कॉपी हो गई", "UPI ID copied"),
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    },
+                                                    modifier = Modifier.testTag("donation_copy_upi_btn")
+                                                ) {
+                                                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(str(language, "UPI कॉपी करें", "Copy UPI"))
+                                                }
                                             }
                                             if (upiPaymentUri.isNotBlank()) {
                                                 Button(
@@ -995,6 +1062,69 @@ private fun DonationTabContent(
                                                     Text(str(language, "UPI ऐप खोलें", "Open UPI App"))
                                                 }
                                             }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    coroutineScope.launch {
+                                                        val bmp = QrAndExportUtils.loadDonationQrBitmapForExport(
+                                                            context = context,
+                                                            uploadedQrUrl = publicPaymentConfig.upiQrImageUrl,
+                                                            fallbackUpiUri = upiPaymentUri
+                                                        )
+                                                        if (bmp != null) {
+                                                            val res = QrAndExportUtils.saveDonationQrBitmap(context, bmp)
+                                                            Toast.makeText(
+                                                                context,
+                                                                if (res.isSuccess) str(language, "QR कोड फोटो सहेजी गई", "QR Code saved to device")
+                                                                else str(language, "QR कोड सहेजने में त्रुटि", "Unable to save QR Code"),
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        } else {
+                                                            Toast.makeText(
+                                                                context,
+                                                                str(language, "QR कोड उपलब्ध नहीं है", "QR Code unavailable"),
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.testTag("donation_download_qr_btn")
+                                            ) {
+                                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(str(language, "QR डाउनलोड", "Download QR"))
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    coroutineScope.launch {
+                                                        val bmp = QrAndExportUtils.loadDonationQrBitmapForExport(
+                                                            context = context,
+                                                            uploadedQrUrl = publicPaymentConfig.upiQrImageUrl,
+                                                            fallbackUpiUri = upiPaymentUri
+                                                        )
+                                                        if (bmp != null) {
+                                                            QrAndExportUtils.shareDonationQrBitmap(
+                                                                context = context,
+                                                                bitmap = bmp,
+                                                                payeeName = publicPaymentConfig.upiPayeeName,
+                                                                upiVpa = publicPaymentConfig.upiVpa,
+                                                                bankSummary = bankShareSummary,
+                                                                language = language
+                                                            )
+                                                        } else {
+                                                            Toast.makeText(
+                                                                context,
+                                                                str(language, "QR कोड शेयर करने के लिए उपलब्ध नहीं है", "QR Code unavailable to share"),
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.testTag("donation_share_qr_btn")
+                                            ) {
+                                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(str(language, "QR शेयर करें", "Share QR"))
+                                            }
                                         }
                                         Text(
                                             text = str(
@@ -1009,8 +1139,8 @@ private fun DonationTabContent(
                                         Text(
                                             text = str(
                                                 language,
-                                                "गौशाला द्वारा आधिकारिक UPI ID अभी सेट नहीं की गई है। जब तक Admin आधिकारिक UPI ID सेट नहीं करते, तब तक UPI भुगतान व सबमिशन बंद है। आप नकद / कार्यालय विकल्प चुन सकते हैं।",
-                                                "Official Goshala UPI ID is not configured yet. UPI payment and submission are blocked until Admin configures the official UPI ID. You may select Cash / Office meanwhile."
+                                                "गौशाला द्वारा आधिकारिक UPI ID या QR कोड अभी सेट नहीं किया गया है। जब तक Admin इसे सेट नहीं करते, तब तक UPI भुगतान व सबमिशन बंद है। आप नकद / कार्यालय विकल्प चुन सकते हैं।",
+                                                "Official Goshala UPI ID or QR Code is not configured yet. UPI payment and submission are blocked until Admin configures it. You may select Cash / Office meanwhile."
                                             ),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Saffron,
@@ -1024,7 +1154,7 @@ private fun DonationTabContent(
                                             ) {
                                                 Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(Modifier.width(6.dp))
-                                                Text(str(language, "अभी UPI ID सेट करें", "Configure UPI ID Now"))
+                                                Text(str(language, "अभी दान भुगतान सेटिंग्स खोलें", "Configure Payment Settings"))
                                             }
                                         }
                                     }
@@ -1253,6 +1383,105 @@ private fun DonationTabContent(
                             }
                         }
 
+                        if (publicPaymentConfig.paymentsEnabled && publicPaymentConfig.hasAnyBankInfo()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = SoftGreenTint.copy(alpha = 0.45f),
+                                border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.25f)),
+                                modifier = Modifier.fillMaxWidth().testTag("donation_bank_details_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = str(language, "आधिकारिक बैंक खाता विवरण (NEFT / IMPS / RTGS)", "Official Goshala Bank Account Details"),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ForestGreen
+                                    )
+                                    if (publicPaymentConfig.bankAccountHolderName.isNotBlank()) {
+                                        Text(
+                                            text = "${str(language, "खाता धारक", "Account Holder")}: ${publicPaymentConfig.bankAccountHolderName}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = DarkText
+                                        )
+                                    }
+                                    if (publicPaymentConfig.bankName.isNotBlank()) {
+                                        Text(
+                                            text = "${str(language, "बैंक का नाम", "Bank Name")}: ${publicPaymentConfig.bankName}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = DarkText
+                                        )
+                                    }
+                                    if (publicPaymentConfig.bankAccountNumber.isNotBlank()) {
+                                        Text(
+                                            text = "${str(language, "खाता संख्या", "Account No.")}: ${publicPaymentConfig.bankAccountNumber}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ForestGreen
+                                        )
+                                    }
+                                    if (publicPaymentConfig.bankIfscCode.isNotBlank()) {
+                                        Text(
+                                            text = "IFSC: ${publicPaymentConfig.bankIfscCode}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ForestGreen
+                                        )
+                                    }
+                                    if (publicPaymentConfig.bankBranch.isNotBlank()) {
+                                        Text(
+                                            text = "${str(language, "शाखा", "Branch")}: ${publicPaymentConfig.bankBranch}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    ) {
+                                        if (publicPaymentConfig.bankAccountNumber.isNotBlank()) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    clipboardManager.setText(AnnotatedString(publicPaymentConfig.bankAccountNumber))
+                                                    Toast.makeText(
+                                                        context,
+                                                        str(language, "खाता संख्या कॉपी हो गई", "Account number copied"),
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                },
+                                                modifier = Modifier.testTag("donation_copy_account_btn")
+                                            ) {
+                                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(str(language, "खाता सं. कॉपी", "Copy A/C"))
+                                            }
+                                        }
+                                        if (publicPaymentConfig.bankIfscCode.isNotBlank()) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    clipboardManager.setText(AnnotatedString(publicPaymentConfig.bankIfscCode))
+                                                    Toast.makeText(
+                                                        context,
+                                                        str(language, "IFSC कोड कॉपी हो गया", "IFSC copied"),
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                },
+                                                modifier = Modifier.testTag("donation_copy_ifsc_btn")
+                                            ) {
+                                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(str(language, "IFSC कॉपी", "Copy IFSC"))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         if (paymentMode == "RAZORPAY") {
                             errorMsg?.let { Text(it, color = AlertRed, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("donation_form_error")) }
                         }
@@ -1260,7 +1489,7 @@ private fun DonationTabContent(
                 }
             }
 
-            if (paymentMode != "RAZORPAY") {
+            if (paymentMode != "RAZORPAY" && publicPaymentConfig.paymentsEnabled) {
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -1269,7 +1498,7 @@ private fun DonationTabContent(
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             val canShowManualOrUpiFields =
-                                (paymentMode == "CASH") || (paymentMode == "UPI" && publicPaymentConfig.hasConfiguredUpi())
+                                (paymentMode == "CASH") || (paymentMode == "UPI" && publicPaymentConfig.hasOfficialUpiOrQr())
 
                             if (canShowManualOrUpiFields) {
                                 OutlinedTextField(
@@ -1279,8 +1508,8 @@ private fun DonationTabContent(
                                         Text(
                                             str(
                                                 language,
-                                                if (paymentMode == "UPI") "UPI UTR / ट्रांजेक्शन संदर्भ नंबर *" else "मैन्युअल रसीद संख्या *",
-                                                if (paymentMode == "UPI") "UPI UTR / Transaction Ref *" else "Manual Receipt Number *"
+                                                if (paymentMode == "UPI") "UPI / बैंक UTR संदर्भ नंबर *" else "मैन्युअल रसीद संख्या *",
+                                                if (paymentMode == "UPI") "UPI / Bank UTR Ref *" else "Manual Receipt Number *"
                                             )
                                         )
                                     },
@@ -1304,7 +1533,7 @@ private fun DonationTabContent(
 
                             errorMsg?.let { Text(it, color = AlertRed, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("donation_form_error")) }
 
-                            if (paymentMode == "UPI" && !publicPaymentConfig.hasConfiguredUpi()) {
+                            if (paymentMode == "UPI" && !publicPaymentConfig.hasOfficialUpiOrQr()) {
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = SoftRedTint,
@@ -1313,8 +1542,8 @@ private fun DonationTabContent(
                                     Text(
                                         text = str(
                                             language,
-                                            "UPI भुगतान सबमिट करने के लिए पहले आधिकारिक UPI ID सेट होना आवश्यक है।",
-                                            "Official UPI ID must be configured before submitting a UPI donation."
+                                            "UPI भुगतान सबमिट करने के लिए पहले आधिकारिक UPI ID या QR कोड सेट होना आवश्यक है।",
+                                            "Official UPI ID or QR Code must be configured before submitting a UPI donation."
                                         ),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
@@ -1661,6 +1890,7 @@ private fun DonationTabContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AdminPaymentConfigDialog(
     language: AppLanguage,
@@ -1668,12 +1898,29 @@ internal fun AdminPaymentConfigDialog(
     onSavePublicPaymentConfig: (PublicPaymentConfig) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var cfgPaymentsEnabled by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.paymentsEnabled) }
+    var cfgBankHolder by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.bankAccountHolderName) }
+    var cfgBankName by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.bankName) }
+    var cfgBankAccount by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.bankAccountNumber) }
+    var cfgBankIfsc by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.bankIfscCode) }
+    var cfgBankBranch by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.bankBranch) }
     var cfgVpa by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.upiVpa) }
     var cfgPayee by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.upiPayeeName) }
+    var cfgQrUrl by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.upiQrImageUrl) }
+    var cfgQrStoragePath by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.upiQrStoragePath) }
     var cfgRzpEnabled by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.razorpayEnabled) }
     var cfgRzpKey by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.razorpayKeyId) }
     var cfgFuncUrl by remember(publicPaymentConfig) { mutableStateOf(publicPaymentConfig.functionsBaseUrl) }
     var cfgErr by remember { mutableStateOf<String?>(null) }
+
+    val qrPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            cfgQrUrl = pickedUri.toString()
+            cfgErr = null
+        }
+    }
 
     val cleanKey = cfgRzpKey.trim()
     val keyLooksValid = PublicPaymentConfig.RZP_KEY_REGEX.matches(cleanKey)
@@ -1681,7 +1928,12 @@ internal fun AdminPaymentConfigDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(str(language, "आधिकारिक UPI व पेमेंट गेटवे सेटिंग्स", "Official UPI & Payment Gateway Settings"), fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                str(language, "दान भुगतान सेटिंग्स", "Donation Payment Settings"),
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1695,14 +1947,57 @@ internal fun AdminPaymentConfigDialog(
                     Text(
                         text = str(
                             language,
-                            "केवल सार्वजनिक UPI ID और Public Razorpay Key ID यहाँ सहेजें। Razorpay Secret और Webhook Secret केवल Firebase Secret Manager में रखें।",
-                            "Save only public UPI VPA and Public Razorpay Key ID here. Keep Razorpay Secret & Webhook Secret strictly in Firebase Secret Manager."
+                            "यहाँ गौशाला का बैंक खाता, आधिकारिक UPI ID, UPI QR फोटो व सार्वजनिक Razorpay Key सेट करें। Razorpay Secret केवल Firebase Secret Manager में रखें।",
+                            "Configure official Bank Details, UPI ID, UPI QR Photo, and Public Razorpay Key here. Keep Razorpay Secrets strictly in Firebase Secret Manager."
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = DarkText,
                         modifier = Modifier.padding(10.dp)
                     )
                 }
+
+                // Overall Donation Payments Toggle
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (cfgPaymentsEnabled) SoftGreenTint.copy(alpha = 0.65f) else SoftRedTint,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = str(language, "दान भुगतान सुविधा चालू रखें", "Enable Donation Payments"),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (cfgPaymentsEnabled) {
+                                    str(language, "आम जन UPI / बैंक / गेटवे से दान कर सकते हैं", "Public donors can submit donations")
+                                } else {
+                                    str(language, "सभी दान भुगतान अस्थायी रूप से बंद हैं", "All donation payments are paused")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = cfgPaymentsEnabled,
+                            onCheckedChange = { cfgPaymentsEnabled = it; cfgErr = null },
+                            modifier = Modifier.testTag("payment_cfg_payments_switch")
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+                Text(
+                    text = str(language, "1. UPI एवं आधिकारिक QR कोड", "1. UPI ID & Official QR Photo"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ForestGreen
+                )
                 OutlinedTextField(
                     value = cfgVpa,
                     onValueChange = { cfgVpa = it; cfgErr = null },
@@ -1718,17 +2013,136 @@ internal fun AdminPaymentConfigDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("payment_cfg_payee_name")
                 )
-                Text(
-                    text = str(
-                        language,
-                        "UPI विवरण (स्वचालित): \"Jay Bhole Gosala - <दान उद्देश्य>\" प्रत्येक भुगतान के साथ भेजा जाएगा।",
-                        "UPI Payment Note (Auto): \"Jay Bhole Gosala - <Purpose>\" is sent automatically with each payment."
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("payment_cfg_upi_note_preview")
-                )
+
+                // Official UPI QR Code Image Upload / Replace / Remove
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SoftGreenTint.copy(alpha = 0.4f),
+                    border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.2f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = str(language, "आधिकारिक UPI QR कोड फोटो", "Official UPI QR Code Photo"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ForestGreen
+                        )
+                        if (cfgQrUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = cfgQrUrl,
+                                contentDescription = "Admin Selected UPI QR Preview",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .size(140.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White)
+                                    .padding(4.dp)
+                                    .testTag("payment_cfg_qr_preview")
+                            )
+                        } else {
+                            Text(
+                                text = str(
+                                    language,
+                                    "कोई कस्टम QR फोटो अपलोड नहीं है। आप चाहें तो बैंक से प्राप्त आधिकारिक QR फोटो अपलोड कर सकते हैं।",
+                                    "No custom QR photo uploaded. Optionally upload your official bank QR photo."
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    qrPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                modifier = Modifier.testTag("payment_cfg_upload_qr_btn")
+                            ) {
+                                Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    if (cfgQrUrl.isNotBlank()) str(language, "QR बदलें", "Replace QR")
+                                    else str(language, "QR फोटो अपलोड करें", "Upload QR Photo")
+                                )
+                            }
+                            if (cfgQrUrl.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = { cfgQrUrl = ""; cfgErr = null },
+                                    modifier = Modifier.testTag("payment_cfg_remove_qr_btn")
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = null, tint = AlertRed, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(str(language, "QR हटाएँ", "Remove QR"), color = AlertRed)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 HorizontalDivider()
+                Text(
+                    text = str(language, "2. गौशाला बैंक खाता विवरण", "2. Goshala Bank Account Details"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ForestGreen
+                )
+                OutlinedTextField(
+                    value = cfgBankHolder,
+                    onValueChange = { cfgBankHolder = it; cfgErr = null },
+                    label = { Text(str(language, "बैंक खाता धारक का नाम", "Bank Account Holder Name")) },
+                    placeholder = { Text("Jay Bhole Gosala Samiti") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("payment_cfg_bank_holder")
+                )
+                OutlinedTextField(
+                    value = cfgBankName,
+                    onValueChange = { cfgBankName = it; cfgErr = null },
+                    label = { Text(str(language, "बैंक का नाम", "Bank Name")) },
+                    placeholder = { Text("State Bank of India") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("payment_cfg_bank_name")
+                )
+                OutlinedTextField(
+                    value = cfgBankAccount,
+                    onValueChange = { cfgBankAccount = it; cfgErr = null },
+                    label = { Text(str(language, "बैंक खाता संख्या (Account Number)", "Bank Account Number")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("payment_cfg_bank_account")
+                )
+                OutlinedTextField(
+                    value = cfgBankIfsc,
+                    onValueChange = { cfgBankIfsc = it.uppercase(); cfgErr = null },
+                    label = { Text(str(language, "IFSC कोड", "IFSC Code")) },
+                    placeholder = { Text("SBIN0001234") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("payment_cfg_bank_ifsc")
+                )
+                OutlinedTextField(
+                    value = cfgBankBranch,
+                    onValueChange = { cfgBankBranch = it; cfgErr = null },
+                    label = { Text(str(language, "बैंक शाखा (Branch)", "Bank Branch")) },
+                    placeholder = { Text("पोरसा, मुरैना") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("payment_cfg_bank_branch")
+                )
+
+                HorizontalDivider()
+                Text(
+                    text = str(language, "3. Razorpay ऑनलाइन गेटवे", "3. Razorpay Online Gateway"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ForestGreen
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1782,8 +2196,18 @@ internal fun AdminPaymentConfigDialog(
             Button(
                 onClick = {
                     val cleanVpa = cfgVpa.trim()
+                    val cleanAcc = cfgBankAccount.trim().replace(" ", "")
+                    val cleanIfsc = cfgBankIfsc.trim().uppercase()
                     if (cleanVpa.isNotBlank() && !PublicPaymentConfig.UPI_VPA_REGEX.matches(cleanVpa)) {
                         cfgErr = str(language, "मान्य UPI ID दर्ज करें (जैसे name@sbi)।", "Enter a valid UPI ID (e.g. name@sbi).")
+                        return@Button
+                    }
+                    if (cleanAcc.isNotBlank() && !PublicPaymentConfig.ACCOUNT_NUMBER_REGEX.matches(cleanAcc)) {
+                        cfgErr = str(language, "मान्य बैंक खाता संख्या (6-24 अंक) दर्ज करें।", "Enter a valid bank account number (6-24 chars).")
+                        return@Button
+                    }
+                    if (cleanIfsc.isNotBlank() && !PublicPaymentConfig.IFSC_REGEX.matches(cleanIfsc)) {
+                        cfgErr = str(language, "मान्य 11-अक्षरों का IFSC कोड (जैसे SBIN0001234) दर्ज करें।", "Enter a valid 11-character IFSC code (e.g. SBIN0001234).")
                         return@Button
                     }
                     if (cfgRzpEnabled && !PublicPaymentConfig.RZP_KEY_REGEX.matches(cleanKey)) {
@@ -1792,8 +2216,16 @@ internal fun AdminPaymentConfigDialog(
                     }
                     onSavePublicPaymentConfig(
                         publicPaymentConfig.copy(
+                            paymentsEnabled = cfgPaymentsEnabled,
                             upiVpa = cleanVpa,
                             upiPayeeName = cfgPayee.trim().ifBlank { GosalaBrand.NAME_EN },
+                            upiQrImageUrl = cfgQrUrl.trim(),
+                            upiQrStoragePath = if (cfgQrUrl.trim() == publicPaymentConfig.upiQrImageUrl.trim()) cfgQrStoragePath else publicPaymentConfig.upiQrStoragePath,
+                            bankAccountHolderName = cfgBankHolder.trim(),
+                            bankName = cfgBankName.trim(),
+                            bankAccountNumber = cleanAcc,
+                            bankIfscCode = cleanIfsc,
+                            bankBranch = cfgBankBranch.trim(),
                             razorpayEnabled = cfgRzpEnabled,
                             razorpayKeyId = cleanKey,
                             functionsBaseUrl = cfgFuncUrl.trim()

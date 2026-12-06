@@ -543,9 +543,20 @@
       donModeUpiBtn: 'UPI / QR कोड',
       donModeRazorpayBtn: 'ऑनलाइन गेटवे (Razorpay)',
       donUpiOpenApp: 'UPI ऐप से भुगतान करें',
+      donQrDownload: 'QR डाउनलोड',
+      donQrShare: 'QR शेयर करें',
+      donPaymentsPaused: 'गौशाला द्वारा ऑनलाइन दान भुगतान सुविधा अस्थायी रूप से बंद की गई है। कृपया कुछ समय बाद पुनः प्रयास करें।',
+      donBankHeading: 'आधिकारिक बैंक खाता विवरण (NEFT / IMPS)',
+      donBankHolderLbl: 'खाता धारक',
+      donBankNameLbl: 'बैंक का नाम',
+      donBankAccLbl: 'खाता संख्या',
+      donBankIfscLbl: 'IFSC कोड',
+      donBankBranchLbl: 'बैंक शाखा',
+      donCopyAcc: 'खाता सं. कॉपी',
+      donCopyIfsc: 'IFSC कॉपी',
       donUpiNoticeConfigured: 'महत्वपूर्ण: Static UPI QR से भुगतान स्वतः सत्यापित नहीं होता। भुगतान के बाद नीचे UTR संख्या दर्ज करें; Admin सत्यापन के बाद ही रसीद स्वीकृत होगी।',
-      donUpiNoticeMissing: 'गौशाला द्वारा आधिकारिक UPI ID अभी सर्वर पर सेट नहीं की गई है। कृपया गौशाला प्रबंधन से संपर्क करें या नकद रसीद हेतु ऐप का उपयोग करें।',
-      donUtrLabel: 'UPI UTR / ट्रांजेक्शन संदर्भ संख्या *',
+      donUpiNoticeMissing: 'गौशाला द्वारा आधिकारिक UPI ID या QR कोड अभी सर्वर पर सेट नहीं किया गया है। कृपया गौशाला प्रबंधन से संपर्क करें।',
+      donUtrLabel: 'UPI / बैंक UTR संदर्भ संख्या *',
       donRazorpayNotice: 'ऑनलाइन गेटवे भुगतान केवल सर्वर-सत्यापित ऑर्डर व Razorpay HMAC/Webhook से ही पूर्ण माना जाता है।',
       donSubmitText: 'दान विवरण सुरक्षित दर्ज करें',
       donSubmitRazorpayText: 'सुरक्षित ऑनलाइन भुगतान ऑर्डर बनाएँ',
@@ -704,9 +715,20 @@
       donModeUpiBtn: 'UPI / QR Code',
       donModeRazorpayBtn: 'Online Gateway (Razorpay)',
       donUpiOpenApp: 'Open in UPI App',
+      donQrDownload: 'Download QR',
+      donQrShare: 'Share QR',
+      donPaymentsPaused: 'Online donation payments are temporarily paused by Admin. Please check back later.',
+      donBankHeading: 'Official Bank Account Details (NEFT / IMPS)',
+      donBankHolderLbl: 'Account Holder',
+      donBankNameLbl: 'Bank Name',
+      donBankAccLbl: 'Account Number',
+      donBankIfscLbl: 'IFSC Code',
+      donBankBranchLbl: 'Branch',
+      donCopyAcc: 'Copy A/C',
+      donCopyIfsc: 'Copy IFSC',
       donUpiNoticeConfigured: 'Important: Static UPI QR is NOT auto-verified. Enter your UTR below after paying; receipt unlocks only after Admin verification.',
-      donUpiNoticeMissing: 'Official Goshala UPI ID is not configured yet. Please contact the Goshala team.',
-      donUtrLabel: 'UPI UTR / Transaction Reference *',
+      donUpiNoticeMissing: 'Official Goshala UPI ID or QR Code is not configured yet. Please contact the Goshala team.',
+      donUtrLabel: 'UPI / Bank UTR Reference *',
       donRazorpayNotice: 'Gateway payments are verified strictly via server-side order creation and Razorpay HMAC / webhook verification.',
       donSubmitText: 'Submit Donation Record',
       donSubmitRazorpayText: 'Create Secure Payment Order',
@@ -1306,30 +1328,76 @@
   function parsePublicPaymentConfigDoc(docJson) {
     if (!docJson || !docJson.fields) {
       return {
+        paymentsEnabled: true,
         upiVpa: '',
         upiPayeeName: 'Jay Bhole Gosala Samiti',
+        upiQrImageUrl: '',
+        bankAccountHolderName: '',
+        bankName: '',
+        bankAccountNumber: '',
+        bankIfscCode: '',
+        bankBranch: '',
         razorpayEnabled: false,
         razorpayKeyId: '',
         functionsBaseUrl: DEFAULT_FUNCTIONS_BASE_URL
       };
     }
     var f = docJson.fields;
+    var rawEnabled = readFirestoreValue(f.paymentsEnabled);
+    var paymentsEnabled = rawEnabled === undefined || rawEnabled === null ? true : rawEnabled === true;
     var upiVpa = String(readFirestoreValue(f.upiVpa) || '').trim();
     var upiPayeeName = String(readFirestoreValue(f.upiPayeeName) || 'Jay Bhole Gosala Samiti').trim();
+    var rawQrUrl = String(readFirestoreValue(f.upiQrImageUrl) || '').trim();
+    var upiQrImageUrl = /^https:\/\//i.test(rawQrUrl) ? rawQrUrl : '';
+    var bankAccountHolderName = String(readFirestoreValue(f.bankAccountHolderName) || '').trim();
+    var bankName = String(readFirestoreValue(f.bankName) || '').trim();
+    var bankAccountNumber = String(readFirestoreValue(f.bankAccountNumber) || '').trim();
+    var bankIfscCode = String(readFirestoreValue(f.bankIfscCode) || '').trim().toUpperCase();
+    var bankBranch = String(readFirestoreValue(f.bankBranch) || '').trim();
     var razorpayEnabled = readFirestoreValue(f.razorpayEnabled) === true;
     var razorpayKeyId = String(readFirestoreValue(f.razorpayKeyId) || '').trim();
     var rawUrl = String(readFirestoreValue(f.functionsBaseUrl) || '').trim().replace(/\/+$/, '');
     return {
+      paymentsEnabled: paymentsEnabled,
       upiVpa: upiVpa,
       upiPayeeName: upiPayeeName,
+      upiQrImageUrl: upiQrImageUrl,
+      bankAccountHolderName: bankAccountHolderName,
+      bankName: bankName,
+      bankAccountNumber: bankAccountNumber,
+      bankIfscCode: bankIfscCode,
+      bankBranch: bankBranch,
       razorpayEnabled: razorpayEnabled,
       razorpayKeyId: razorpayKeyId,
       functionsBaseUrl: /^https:\/\//i.test(rawUrl) ? rawUrl : DEFAULT_FUNCTIONS_BASE_URL
     };
   }
 
+  function hasWebOfficialUpiOrQr(cfg) {
+    if (!cfg) return false;
+    var hasVpa = Boolean(cfg.upiVpa && cfg.upiVpa.indexOf('@') !== -1);
+    var hasQr = Boolean(cfg.upiQrImageUrl && /^https:\/\//i.test(cfg.upiQrImageUrl));
+    return hasVpa || hasQr;
+  }
+
+  function hasWebAnyBankInfo(cfg) {
+    if (!cfg) return false;
+    return Boolean(
+      cfg.bankAccountHolderName ||
+        cfg.bankName ||
+        cfg.bankAccountNumber ||
+        cfg.bankIfscCode ||
+        cfg.bankBranch
+    );
+  }
+
   function isWebRazorpayConfigured(cfg) {
-    return Boolean(cfg && cfg.razorpayEnabled === true && /^rzp_(live|test)_[A-Za-z0-9]+$/i.test(String(cfg.razorpayKeyId || '').trim()));
+    return Boolean(
+      cfg &&
+        cfg.paymentsEnabled !== false &&
+        cfg.razorpayEnabled === true &&
+        /^rzp_(live|test)_[A-Za-z0-9]+$/i.test(String(cfg.razorpayKeyId || '').trim())
+    );
   }
 
   async function fetchPublicPaymentConfigFromFirestore(fetchImpl, options) {
@@ -1549,6 +1617,8 @@
     formatWebDonationDonorName: formatWebDonationDonorName,
     buildDonationReceiptWhatsAppUrl: buildDonationReceiptWhatsAppUrl,
     parsePublicPaymentConfigDoc: parsePublicPaymentConfigDoc,
+    hasWebOfficialUpiOrQr: hasWebOfficialUpiOrQr,
+    hasWebAnyBankInfo: hasWebAnyBankInfo,
     isWebRazorpayConfigured: isWebRazorpayConfigured,
     fetchPublicPaymentConfigFromFirestore: fetchPublicPaymentConfigFromFirestore,
     submitWebDonationToServer: submitWebDonationToServer,
@@ -1880,6 +1950,16 @@
     setText('donUtrLabel', dict.donUtrLabel);
     setText('donRazorpayNotice', dict.donRazorpayNotice);
     setText('donUpiDeepLinkBtn', dict.donUpiOpenApp);
+    setText('donQrDownloadBtn', dict.donQrDownload);
+    setText('donQrShareBtn', dict.donQrShare);
+    setText('donBankHeading', dict.donBankHeading);
+    setText('donBankHolderLbl', dict.donBankHolderLbl);
+    setText('donBankNameLbl', dict.donBankNameLbl);
+    setText('donBankAccLbl', dict.donBankAccLbl);
+    setText('donBankIfscLbl', dict.donBankIfscLbl);
+    setText('donBankBranchLbl', dict.donBankBranchLbl);
+    setText('donCopyAccBtn', dict.donCopyAcc);
+    setText('donCopyIfscBtn', dict.donCopyIfsc);
     setText('donPendingTitle', dict.donPendingTitle);
     setText('donPendingBody', dict.donPendingBody);
     setText('donPendingRcptLbl', dict.donPendingRcptLbl);
@@ -1912,19 +1992,30 @@
 
     var isRazorpay = state.donateMode === 'RAZORPAY';
     var cfg = state.paymentConfig || {};
+    var paymentsOn = cfg.paymentsEnabled !== false;
     var razorpayReady = isWebRazorpayConfigured(cfg);
     var amt = Number((el('donAmountInput') && el('donAmountInput').value) || 0);
     var purpose = (el('donPurposeSelect') && el('donPurposeSelect').value) || 'GAU_SEVA';
-    var hasUpi = Boolean(cfg.upiVpa && cfg.upiVpa.indexOf('@') !== -1);
+    var hasVpa = Boolean(cfg.upiVpa && cfg.upiVpa.indexOf('@') !== -1);
+    var hasUploadedQr = Boolean(cfg.upiQrImageUrl && /^https:\/\//i.test(cfg.upiQrImageUrl));
+    var hasUpiOrQr = hasWebOfficialUpiOrQr(cfg);
+    var hasBank = hasWebAnyBankInfo(cfg);
+
+    if (el('donPaymentsPausedBox')) {
+      el('donPaymentsPausedBox').classList.toggle('hidden', paymentsOn);
+      if (!paymentsOn) setText('donPaymentsPausedBox', dict.donPaymentsPaused);
+    }
 
     if (el('donModeUpiBtn')) el('donModeUpiBtn').classList.toggle('active', !isRazorpay);
     if (el('donModeRazorpayBtn')) el('donModeRazorpayBtn').classList.toggle('active', isRazorpay);
-    if (el('donUpiPanel')) el('donUpiPanel').classList.toggle('hidden', isRazorpay);
-    if (el('donRazorpayPanel')) el('donRazorpayPanel').classList.toggle('hidden', !isRazorpay);
+    if (el('donUpiPanel')) el('donUpiPanel').classList.toggle('hidden', !paymentsOn || isRazorpay);
+    if (el('donRazorpayPanel')) el('donRazorpayPanel').classList.toggle('hidden', !paymentsOn || !isRazorpay);
     if (el('donSubmitBtn')) {
-      el('donSubmitBtn').disabled = isRazorpay ? !razorpayReady : !hasUpi;
+      el('donSubmitBtn').disabled = !paymentsOn || (isRazorpay ? !razorpayReady : !hasUpiOrQr);
     }
-    if (isRazorpay) {
+    if (!paymentsOn) {
+      setText('donSubmitText', dict.donPaymentsPaused);
+    } else if (isRazorpay) {
       if (!razorpayReady) {
         setText(
           'donRazorpayNotice',
@@ -1940,25 +2031,54 @@
         setText('donRazorpayNotice', dict.donRazorpayNotice + modeTag);
         setText('donSubmitText', dict.donSubmitRazorpayText);
       }
-    } else if (!hasUpi) {
-      setText('donSubmitText', state.lang === 'en' ? 'Official UPI ID Not Configured Yet' : 'आधिकारिक UPI ID अभी सेट नहीं है');
+    } else if (!hasUpiOrQr) {
+      setText('donSubmitText', state.lang === 'en' ? 'Official UPI / QR Not Configured Yet' : 'आधिकारिक UPI / QR अभी सेट नहीं है');
     } else {
       setText('donSubmitText', dict.donSubmitText);
     }
 
-    if (el('donUpiConfiguredBox')) el('donUpiConfiguredBox').classList.toggle('hidden', !hasUpi);
+    if (el('donUpiConfiguredBox')) el('donUpiConfiguredBox').classList.toggle('hidden', !(paymentsOn && hasUpiOrQr));
     var utrField = el('donUtrInput') && el('donUtrInput').closest ? el('donUtrInput').closest('.donate-field') : null;
-    if (utrField) utrField.classList.toggle('hidden', !hasUpi);
-    setText('donUpiNoticeBox', hasUpi ? dict.donUpiNoticeConfigured : dict.donUpiNoticeMissing);
-    if (hasUpi) {
-      setText('donUpiIdDisplay', 'UPI ID: ' + cfg.upiVpa + ' (' + (cfg.upiPayeeName || 'Jay Bhole Gosala Samiti') + ')');
-      var upiUri = buildWebUpiUri(cfg.upiVpa, cfg.upiPayeeName, amt, purpose, state.donateClientNonce);
-      if (el('donUpiDeepLinkBtn') && upiUri) el('donUpiDeepLinkBtn').href = upiUri;
+    if (utrField) utrField.classList.toggle('hidden', !(paymentsOn && hasUpiOrQr));
+    setText('donUpiNoticeBox', hasUpiOrQr ? dict.donUpiNoticeConfigured : dict.donUpiNoticeMissing);
+    if (paymentsOn && hasUpiOrQr) {
+      var upiHeaderText = hasVpa
+        ? ('UPI ID: ' + cfg.upiVpa + ' (' + (cfg.upiPayeeName || 'Jay Bhole Gosala Samiti') + ')')
+        : (cfg.upiPayeeName || 'Jay Bhole Gosala Samiti');
+      setText('donUpiIdDisplay', upiHeaderText);
+      var upiUri = hasVpa ? buildWebUpiUri(cfg.upiVpa, cfg.upiPayeeName, amt, purpose, state.donateClientNonce) : '';
+      if (el('donUpiDeepLinkBtn')) {
+        el('donUpiDeepLinkBtn').classList.toggle('hidden', !upiUri);
+        if (upiUri) el('donUpiDeepLinkBtn').href = upiUri;
+      }
+      if (el('donUploadedQrWrap') && el('donUploadedQrImg')) {
+        el('donUploadedQrWrap').classList.toggle('hidden', !hasUploadedQr);
+        if (hasUploadedQr && el('donUploadedQrImg').getAttribute('src') !== cfg.upiQrImageUrl) {
+          el('donUploadedQrImg').setAttribute('src', cfg.upiQrImageUrl);
+        }
+      }
+      if (el('donCanvasQrWrap')) {
+        el('donCanvasQrWrap').classList.toggle('hidden', hasUploadedQr || !upiUri);
+      }
       var qCanvas = el('donUpiQrCanvas');
-      if (qCanvas && root.JBGSQrCode && upiUri) {
+      if (!hasUploadedQr && qCanvas && root.JBGSQrCode && upiUri) {
         try {
           root.JBGSQrCode.renderToCanvas(qCanvas, upiUri, { size: 160, quietZone: 3, darkColor: '#124B32', lightColor: '#FFFFFF' });
         } catch (_) {}
+      }
+    }
+
+    var bankBox = el('donBankDetailsBox');
+    if (bankBox) {
+      bankBox.classList.toggle('hidden', !(paymentsOn && hasBank));
+      if (paymentsOn && hasBank) {
+        setText('donBankHolderVal', cfg.bankAccountHolderName || '--');
+        setText('donBankNameVal', cfg.bankName || '--');
+        setText('donBankAccVal', cfg.bankAccountNumber || '--');
+        setText('donBankIfscVal', cfg.bankIfscCode || '--');
+        setText('donBankBranchVal', cfg.bankBranch || '--');
+        if (el('donCopyAccBtn')) el('donCopyAccBtn').classList.toggle('hidden', !cfg.bankAccountNumber);
+        if (el('donCopyIfscBtn')) el('donCopyIfscBtn').classList.toggle('hidden', !cfg.bankIfscCode);
       }
     }
 
@@ -2442,13 +2562,81 @@
         renderUI();
       });
     }
+    if (el('donQrDownloadBtn')) {
+      el('donQrDownloadBtn').addEventListener('click', async function () {
+        var cfg = state.paymentConfig || {};
+        var link = document.createElement('a');
+        link.download = 'JayBholeGoshala_UPI_QR.png';
+        if (cfg.upiQrImageUrl && /^https:\/\//i.test(cfg.upiQrImageUrl)) {
+          try {
+            var res = await fetch(cfg.upiQrImageUrl);
+            var blob = await res.blob();
+            link.href = URL.createObjectURL(blob);
+            link.click();
+            return;
+          } catch (_) {
+            window.open(cfg.upiQrImageUrl, '_blank', 'noopener');
+            return;
+          }
+        }
+        var qCanvas = el('donUpiQrCanvas');
+        if (qCanvas && typeof qCanvas.toDataURL === 'function') {
+          link.href = qCanvas.toDataURL('image/png');
+          link.click();
+        }
+      });
+    }
+    if (el('donQrShareBtn')) {
+      el('donQrShareBtn').addEventListener('click', async function () {
+        var cfg = state.paymentConfig || {};
+        var lines = [
+          cfg.upiPayeeName || 'Jay Bhole Gosala Samiti',
+          cfg.upiVpa ? ('UPI ID: ' + cfg.upiVpa) : '',
+          cfg.bankAccountNumber ? ('Bank: ' + (cfg.bankName || '') + ' | A/C: ' + cfg.bankAccountNumber + ' | IFSC: ' + (cfg.bankIfscCode || '')) : '',
+          PUBLIC_HOSTING_ORIGIN + '/donate'
+        ].filter(Boolean);
+        var shareText = lines.join('\n');
+        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+          try {
+            await navigator.share({
+              title: 'Jay Bhole Gosala Samiti — Donation QR',
+              text: shareText,
+              url: cfg.upiQrImageUrl && /^https:\/\//i.test(cfg.upiQrImageUrl) ? cfg.upiQrImageUrl : (PUBLIC_HOSTING_ORIGIN + '/donate')
+            });
+            return;
+          } catch (_) {}
+        }
+        window.open('https://wa.me/?text=' + encodeURIComponent(shareText), '_blank', 'noopener');
+      });
+    }
+    if (el('donCopyAccBtn')) {
+      el('donCopyAccBtn').addEventListener('click', function () {
+        var acc = (state.paymentConfig && state.paymentConfig.bankAccountNumber) || '';
+        if (acc && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(acc).catch(function () {});
+        }
+      });
+    }
+    if (el('donCopyIfscBtn')) {
+      el('donCopyIfscBtn').addEventListener('click', function () {
+        var ifsc = (state.paymentConfig && state.paymentConfig.bankIfscCode) || '';
+        if (ifsc && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(ifsc).catch(function () {});
+        }
+      });
+    }
     if (el('webDonationForm')) {
       el('webDonationForm').addEventListener('submit', async function (evt) {
         evt.preventDefault();
         if (state.donateSubmitting) return;
         var dict = I18N[state.lang] || I18N.hi;
         var cfg = state.paymentConfig || {};
-        if (state.donateMode === 'UPI' && (!cfg.upiVpa || cfg.upiVpa.indexOf('@') === -1)) {
+        if (cfg.paymentsEnabled === false) {
+          setText('donFormError', dict.donPaymentsPaused);
+          el('donFormError').classList.remove('hidden');
+          return;
+        }
+        if (state.donateMode === 'UPI' && !hasWebOfficialUpiOrQr(cfg)) {
           setText('donFormError', dict.donUpiNoticeMissing);
           el('donFormError').classList.remove('hidden');
           return;

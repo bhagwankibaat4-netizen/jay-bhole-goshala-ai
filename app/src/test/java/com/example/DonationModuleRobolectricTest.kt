@@ -591,10 +591,88 @@ class DonationModuleRobolectricTest {
         composeRule.onNodeWithTag("admin_payment_status_card").assertExists()
         composeRule.onNodeWithTag("admin_open_payment_config_btn").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("payment_cfg_upi_vpa").performTextReplacement("goshala@sbi")
+        composeRule.onNodeWithTag("payment_cfg_upi_vpa").performScrollTo().performTextReplacement("goshala@sbi")
+        composeRule.onNodeWithTag("payment_cfg_bank_holder").performScrollTo().performTextReplacement("Jay Bhole Gosala Samiti")
+        composeRule.onNodeWithTag("payment_cfg_bank_name").performScrollTo().performTextReplacement("State Bank of India")
+        composeRule.onNodeWithTag("payment_cfg_bank_account").performScrollTo().performTextReplacement("123456789012")
+        composeRule.onNodeWithTag("payment_cfg_bank_ifsc").performScrollTo().performTextReplacement("sbin0001234")
+        composeRule.onNodeWithTag("payment_cfg_bank_branch").performScrollTo().performTextReplacement("Porsa")
         composeRule.onNodeWithTag("save_payment_cfg_button").performClick()
         composeRule.waitForIdle()
         assertEquals("goshala@sbi", dashboardSavedCfg?.upiVpa)
+        assertEquals("Jay Bhole Gosala Samiti", dashboardSavedCfg?.bankAccountHolderName)
+        assertEquals("State Bank of India", dashboardSavedCfg?.bankName)
+        assertEquals("123456789012", dashboardSavedCfg?.bankAccountNumber)
+        assertEquals("SBIN0001234", dashboardSavedCfg?.bankIfscCode)
+        assertEquals("Porsa", dashboardSavedCfg?.bankBranch)
+        assertTrue(dashboardSavedCfg?.hasConfiguredBankDetails() == true)
+    }
+
+    @Test
+    fun `public donation screen renders bank details uploaded qr actions and respects paymentsEnabled toggle`() {
+        val publicUser = UserSession(
+            uid = "donor_bank_1",
+            displayName = "गौसेवक",
+            role = UserRole.PUBLIC
+        )
+        val fullCfg = PublicPaymentConfig(
+            paymentsEnabled = true,
+            upiVpa = "goshala@sbi",
+            upiPayeeName = "Jay Bhole Gosala Samiti",
+            upiQrImageUrl = "https://firebasestorage.googleapis.com/v0/b/test/o/payment_qr%2Fqr.jpg?alt=media",
+            bankAccountHolderName = "Jay Bhole Gosala Samiti",
+            bankName = "State Bank of India",
+            bankAccountNumber = "123456789012",
+            bankIfscCode = "SBIN0001234",
+            bankBranch = "Porsa, Morena"
+        )
+        assertTrue(fullCfg.isValidBankIfsc())
+        assertTrue(fullCfg.isValidBankAccountNumber())
+        assertTrue(fullCfg.hasUploadedQrImage())
+        assertTrue(fullCfg.hasOfficialUpiOrQr())
+        assertTrue(fullCfg.isUpiAcceptingPayments())
+        assertFalse(PublicPaymentConfig(bankIfscCode = "BADIFSC").isValidBankIfsc())
+        assertFalse(PublicPaymentConfig(paymentsEnabled = false, razorpayEnabled = true, razorpayKeyId = "rzp_test_123456").hasConfiguredRazorpay())
+
+        val cfgState = androidx.compose.runtime.mutableStateOf(fullCfg)
+        composeRule.setContent {
+            GosalaTheme {
+                DonationAndAdoptionScreen(
+                    language = AppLanguage.HINDI,
+                    session = publicUser,
+                    cattleList = emptyList(),
+                    donationsState = DataUiState.Success(emptyList()),
+                    sponsorshipsState = DataUiState.Success(emptyList()),
+                    preselectedCattleForSponsor = null,
+                    onClearPreselectedCattle = {},
+                    onSubmitDonation = {},
+                    onVerifyDonation = { _, _ -> },
+                    onSubmitSponsorship = {},
+                    onReviewSponsorship = { _, _ -> },
+                    publicPaymentConfig = cfgState.value
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Uploaded QR photo + Download/Share buttons + Bank Details card shown when enabled
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_uploaded_qr_image"))
+        composeRule.onNodeWithTag("donation_uploaded_qr_image").assertExists()
+        composeRule.onNodeWithTag("donation_download_qr_btn").assertExists()
+        composeRule.onNodeWithTag("donation_share_qr_btn").assertExists()
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_bank_details_card"))
+        composeRule.onNodeWithTag("donation_bank_details_card").assertExists()
+        composeRule.onNodeWithTag("donation_copy_account_btn").assertExists()
+        composeRule.onNodeWithTag("donation_copy_ifsc_btn").assertExists()
+
+        // Disabling payments hides QR/bank/submit and displays paused notice
+        cfgState.value = fullCfg.copy(paymentsEnabled = false)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("donations_lazy_list").performScrollToNode(hasTestTag("donation_payments_paused_notice"))
+        composeRule.onNodeWithTag("donation_payments_paused_notice").assertExists()
+        composeRule.onAllNodesWithTag("donation_uploaded_qr_image").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("donation_bank_details_card").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("submit_donation_button").assertCountEquals(0)
     }
 }
 

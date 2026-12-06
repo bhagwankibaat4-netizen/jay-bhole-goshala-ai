@@ -345,21 +345,27 @@ fun AdminDashboardScreen(
             )
         }
 
-        // 4C. Official UPI & Razorpay Payment Configuration Card (Admin Only)
+        // 4C. Admin-Only Donation Payment Settings Card ("दान भुगतान सेटिंग्स")
         item(key = "admin_payment_gateway_status") {
             var showAdminPayConfig by remember { mutableStateOf(false) }
+            val paymentsOn = publicPaymentConfig.paymentsEnabled
             val hasUpi = publicPaymentConfig.hasConfiguredUpi()
+            val hasUploadedQr = publicPaymentConfig.hasUploadedQrImage()
+            val hasBank = publicPaymentConfig.hasAnyBankInfo()
             val hasRzp = publicPaymentConfig.hasConfiguredRazorpay()
+            val maskedAcc = publicPaymentConfig.bankAccountNumber.trim().let { acc ->
+                if (acc.length > 4) "XXXX${acc.takeLast(4)}" else acc
+            }
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("admin_payment_status_card"),
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (hasUpi) SoftGreenTint else SoftGoldTint
+                    containerColor = if (paymentsOn && (hasUpi || hasUploadedQr || hasBank)) SoftGreenTint else SoftGoldTint
                 )
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -372,7 +378,7 @@ fun AdminDashboardScreen(
                         ) {
                             Icon(Icons.Default.QrCode2, contentDescription = null, tint = ForestGreen)
                             Text(
-                                text = str(language, "UPI व पेमेंट गेटवे स्थिति", "UPI & Payment Gateway Status"),
+                                text = str(language, "दान भुगतान सेटिंग्स", "Donation Payment Settings"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = ForestGreen
@@ -385,26 +391,58 @@ fun AdminDashboardScreen(
                         ) {
                             Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(str(language, "सेट करें", "Configure"))
+                            Text(str(language, "सेटिंग्स खोलें", "Configure"))
                         }
                     }
+                    Text(
+                        text = if (paymentsOn) {
+                            str(language, "भुगतान सुविधा: चालू (Active)", "Donation Payments: Enabled")
+                        } else {
+                            str(language, "भुगतान सुविधा: अस्थायी रूप से बंद (Paused)", "Donation Payments: Temporarily Paused")
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (paymentsOn) ForestGreen else Saffron
+                    )
                     Text(
                         text = if (hasUpi) {
                             str(
                                 language,
-                                "आधिकारिक UPI ID: ${publicPaymentConfig.upiVpa} (${publicPaymentConfig.upiPayeeName})",
+                                "UPI ID: ${publicPaymentConfig.upiVpa} (${publicPaymentConfig.upiPayeeName})",
                                 "Official UPI ID: ${publicPaymentConfig.upiVpa} (${publicPaymentConfig.upiPayeeName})"
                             )
                         } else {
                             str(
                                 language,
-                                "UPI ID अभी सेट नहीं है — दानकर्ता UPI से भुगतान नहीं कर पाएंगे।",
-                                "UPI ID is NOT configured yet — donors cannot pay via UPI until set."
+                                "UPI ID: अभी सेट नहीं है",
+                                "UPI ID: Not configured yet"
                             )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (hasUpi) ForestGreen else Saffron,
                         fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = if (hasUploadedQr) {
+                            str(language, "UPI QR फोटो: अपलोड है", "UPI QR Photo: Uploaded")
+                        } else {
+                            str(language, "UPI QR फोटो: अपलोड नहीं", "UPI QR Photo: Not uploaded")
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DarkText
+                    )
+                    Text(
+                        text = if (hasBank) {
+                            str(
+                                language,
+                                "बैंक खाता: ${publicPaymentConfig.bankName.ifBlank { "-" }} • $maskedAcc • IFSC: ${publicPaymentConfig.bankIfscCode.ifBlank { "-" }}",
+                                "Bank Account: ${publicPaymentConfig.bankName.ifBlank { "-" }} • $maskedAcc • IFSC: ${publicPaymentConfig.bankIfscCode.ifBlank { "-" }}"
+                            )
+                        } else {
+                            str(language, "बैंक खाता विवरण: सेट नहीं", "Bank Account Details: Not configured")
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DarkText
                     )
                     Text(
                         text = when {
@@ -420,8 +458,8 @@ fun AdminDashboardScreen(
                             )
                             else -> str(
                                 language,
-                                "Razorpay गेटवे: सुरक्षित रूप से बंद (Public Key + Secret Manager प्रतीक्षारत)",
-                                "Razorpay Gateway: Safely Disabled (Public Key & Secret Manager pending)"
+                                "Razorpay गेटवे: सुरक्षित रूप से बंद (Disabled)",
+                                "Razorpay Gateway: Safely Disabled"
                             )
                         },
                         style = MaterialTheme.typography.labelSmall,

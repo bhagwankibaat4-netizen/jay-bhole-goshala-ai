@@ -841,7 +841,7 @@ private fun GosalaAuthenticatedShell(
                                 },
                                 publicPaymentConfig = publicPaymentConfig,
                                 onSavePublicPaymentConfig = { cfg ->
-                                    gosalaViewModel.savePublicPaymentConfig(cfg, language)
+                                    gosalaViewModel.savePublicPaymentConfig(cfg, language, appContext)
                                 }
                             )
                         }
@@ -1121,7 +1121,7 @@ private fun GosalaAuthenticatedShell(
                                     gosalaViewModel.refundDonation(don, ref, reason, language)
                                 },
                                 onSavePublicPaymentConfig = { cfg ->
-                                    gosalaViewModel.savePublicPaymentConfig(cfg, language)
+                                    gosalaViewModel.savePublicPaymentConfig(cfg, language, appContext)
                                 },
                                 onReportOnlineDonationFailure = { donId, ordId, payId, reason ->
                                     gosalaViewModel.reportOnlineDonationFailure(donId, ordId, payId, reason, language)

@@ -1059,8 +1059,16 @@ data class AuditLog(
 @IgnoreExtraProperties
 data class PublicPaymentConfig(
     @DocumentId val id: String = "public",
+    val paymentsEnabled: Boolean = true,
     val upiVpa: String = "",
     val upiPayeeName: String = "Jay Bhole Gosala Samiti",
+    val upiQrImageUrl: String = "",
+    val upiQrStoragePath: String = "",
+    val bankAccountHolderName: String = "",
+    val bankName: String = "",
+    val bankAccountNumber: String = "",
+    val bankIfscCode: String = "",
+    val bankBranch: String = "",
     val razorpayEnabled: Boolean = false,
     val razorpayKeyId: String = "",
     val functionsBaseUrl: String = "https://us-central1-gen-lang-client-0821187064.cloudfunctions.net",
@@ -1070,15 +1078,58 @@ data class PublicPaymentConfig(
 
     fun hasConfiguredUpi(): Boolean = isValidUpiVpa()
 
+    fun hasUploadedQrImage(): Boolean {
+        val url = upiQrImageUrl.trim()
+        return url.startsWith("https://", ignoreCase = true) ||
+            url.startsWith("http://", ignoreCase = true) ||
+            url.startsWith("content://", ignoreCase = true) ||
+            url.startsWith("file://", ignoreCase = true)
+    }
+
+    fun hasOfficialUpiOrQr(): Boolean = hasConfiguredUpi() || hasUploadedQrImage()
+
+    fun isUpiAcceptingPayments(): Boolean = paymentsEnabled && hasOfficialUpiOrQr()
+
+    fun isValidBankIfsc(): Boolean {
+        val clean = bankIfscCode.trim().uppercase()
+        return clean.isBlank() || IFSC_REGEX.matches(clean)
+    }
+
+    fun isValidBankAccountNumber(): Boolean {
+        val clean = bankAccountNumber.trim()
+        return clean.isBlank() || ACCOUNT_NUMBER_REGEX.matches(clean)
+    }
+
+    fun hasConfiguredBankDetails(): Boolean =
+        bankAccountHolderName.isNotBlank() &&
+            bankName.isNotBlank() &&
+            bankAccountNumber.isNotBlank() &&
+            bankIfscCode.isNotBlank()
+
+    fun hasAnyBankInfo(): Boolean =
+        bankAccountHolderName.isNotBlank() ||
+            bankName.isNotBlank() ||
+            bankAccountNumber.isNotBlank() ||
+            bankIfscCode.isNotBlank() ||
+            bankBranch.isNotBlank()
+
     fun isValidRazorpayKeyId(): Boolean = RZP_KEY_REGEX.matches(razorpayKeyId.trim())
 
     fun isTestRazorpayMode(): Boolean = razorpayKeyId.trim().startsWith("rzp_test_")
 
-    fun hasConfiguredRazorpay(): Boolean = razorpayEnabled && isValidRazorpayKeyId()
+    fun hasConfiguredRazorpay(): Boolean = paymentsEnabled && razorpayEnabled && isValidRazorpayKeyId()
 
     fun toSaveMap(updatedByUid: String = ""): Map<String, Any> = buildMap {
+        put("paymentsEnabled", paymentsEnabled)
         put("upiVpa", upiVpa.trim().take(120))
         put("upiPayeeName", upiPayeeName.trim().ifBlank { "Jay Bhole Gosala Samiti" }.take(100))
+        put("upiQrImageUrl", upiQrImageUrl.trim().take(2000))
+        put("upiQrStoragePath", upiQrStoragePath.trim().take(300))
+        put("bankAccountHolderName", bankAccountHolderName.trim().take(120))
+        put("bankName", bankName.trim().take(120))
+        put("bankAccountNumber", bankAccountNumber.trim().take(40))
+        put("bankIfscCode", bankIfscCode.trim().uppercase().take(20))
+        put("bankBranch", bankBranch.trim().take(120))
         put("razorpayEnabled", razorpayEnabled)
         put("razorpayKeyId", razorpayKeyId.trim().take(80))
         put(
@@ -1097,6 +1148,8 @@ data class PublicPaymentConfig(
     companion object {
         val UPI_VPA_REGEX = Regex("^[A-Za-z0-9._-]{2,64}@[A-Za-z0-9]{2,32}$")
         val RZP_KEY_REGEX = Regex("^rzp_(test|live)_[A-Za-z0-9]{6,}$")
+        val IFSC_REGEX = Regex("^[A-Z]{4}0[A-Z0-9]{6}$")
+        val ACCOUNT_NUMBER_REGEX = Regex("^[0-9A-Za-z]{6,24}$")
     }
 }
 
