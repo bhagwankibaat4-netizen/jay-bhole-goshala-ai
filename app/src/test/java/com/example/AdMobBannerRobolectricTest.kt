@@ -1,0 +1,217 @@
+package com.example
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.view.View
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.core.app.ApplicationProvider
+import com.example.core.AdMobConfig
+import com.example.core.AdMobInitializer
+import com.example.core.AppLanguage
+import com.example.data.model.PublicSummary
+import com.example.data.model.UserRole
+import com.example.data.model.UserSession
+import com.example.ui.components.AdMobBannerHost
+import com.example.ui.screens.AdminDashboardScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.StaffDashboardScreen
+import com.example.ui.theme.GosalaTheme
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class AdMobBannerRobolectricTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Before
+    fun setup() {
+        AdMobInitializer.resetForTesting()
+    }
+
+    @After
+    fun tearDown() {
+        AdMobInitializer.resetForTesting()
+    }
+
+    @Test
+    fun `admob config defaults to google official test ids and separates test vs live config`() {
+        assertFalse(AdMobConfig.USE_LIVE_ADS)
+        assertEquals("ca-app-pub-3940256099942544~3347511713", AdMobConfig.TEST_APP_ID)
+        assertEquals("ca-app-pub-3940256099942544/6300978111", AdMobConfig.TEST_BANNER_AD_UNIT_ID)
+        assertEquals(AdMobConfig.TEST_BANNER_AD_UNIT_ID, AdMobConfig.activeBannerAdUnitId())
+        assertTrue(AdMobConfig.isUsingTestBanner())
+
+        // Blank or invalid live ID safely falls back to official test banner ID
+        assertEquals(
+            AdMobConfig.TEST_BANNER_AD_UNIT_ID,
+            AdMobConfig.activeBannerAdUnitId(useLiveAds = true, liveBannerAdUnitId = "")
+        )
+        assertEquals(
+            AdMobConfig.TEST_BANNER_AD_UNIT_ID,
+            AdMobConfig.activeBannerAdUnitId(useLiveAds = true, liveBannerAdUnitId = "invalid-id")
+        )
+
+        // Valid live ID becomes active only when USE_LIVE_ADS = true
+        val sampleLiveBannerId = "ca-app-pub-1234567890123456/0987654321"
+        assertEquals(
+            sampleLiveBannerId,
+            AdMobConfig.activeBannerAdUnitId(useLiveAds = true, liveBannerAdUnitId = sampleLiveBannerId)
+        )
+        assertFalse(AdMobConfig.isUsingTestBanner(useLiveAds = true, liveBannerAdUnitId = sampleLiveBannerId))
+    }
+
+    @Test
+    fun `manifest declares admob application id metadata matching string resource`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val expectedAppId = context.getString(R.string.admob_app_id)
+        assertEquals(AdMobConfig.TEST_APP_ID, expectedAppId)
+
+        val appInfo = context.packageManager.getApplicationInfo(
+            context.packageName,
+            PackageManager.GET_META_DATA
+        )
+        val manifestAppId = appInfo.metaData?.getString("com.google.android.gms.ads.APPLICATION_ID")
+        assertEquals(expectedAppId, manifestAppId)
+    }
+
+    @Test
+    fun `admob initializer runs exactly once across repeated calls and never crashes on error`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var initCount = 0
+
+        val first = AdMobInitializer.initializeOnce(context) { initCount++ }
+        val second = AdMobInitializer.initializeOnce(context) { initCount++ }
+        val third = AdMobInitializer.initializeOnce(context) { initCount++ }
+
+        assertTrue(first)
+        assertFalse(second)
+        assertFalse(third)
+        assertEquals(1, initCount)
+        assertTrue(AdMobInitializer.isInitialized())
+        assertTrue(AdMobInitializer.isCompleted)
+
+        // Reset and verify throwing SDK initializer does not crash the app
+        AdMobInitializer.resetForTesting()
+        val failedResult = AdMobInitializer.initializeOnce(context) {
+            throw IllegalStateException("Play Services missing")
+        }
+        assertFalse(failedResult)
+        assertFalse(AdMobInitializer.isCompleted)
+    }
+
+    @Test
+    fun `admob banner stays visible when loaded and collapses cleanly when ad load fails`() {
+        var simulateFailure by mutableStateOf(false)
+        composeRule.setContent {
+            GosalaTheme {
+                if (!simulateFailure) {
+                    AdMobBannerHost(
+                        adUnitId = AdMobConfig.TEST_BANNER_AD_UNIT_ID,
+                        testTag = "test_banner_host",
+                        bannerViewFactory = { ctx, _, _, onLoaded, _ ->
+                            onLoaded()
+                            View(ctx).apply { minimumHeight = 100 }
+                        }
+                    )
+                } else {
+                    AdMobBannerHost(
+                        adUnitId = AdMobConfig.TEST_BANNER_AD_UNIT_ID,
+                        testTag = "test_banner_fail_host",
+                        bannerViewFactory = { _, _, _, _, onFailed ->
+                            onFailed()
+                            null
+                        }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("test_banner_host").assertIsDisplayed()
+
+        // Failure scenario: banner collapses cleanly without crashing
+        simulateFailure = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("test_banner_fail_host").assertDoesNotExist()
+    }
+
+    @Test
+    fun `home admin and staff dashboards render safely with admob banner integration`() {
+        val publicSession = UserSession(uid = "pub1", role = UserRole.PUBLIC)
+        val adminSession = UserSession(uid = "adm1", role = UserRole.ADMIN, staffActive = true)
+        val staffSession = UserSession(uid = "stf1", role = UserRole.STAFF, staffActive = true)
+        var screenIndex by mutableIntStateOf(0)
+
+        composeRule.setContent {
+            GosalaTheme {
+                when (screenIndex) {
+                    0 -> HomeScreen(
+                        language = AppLanguage.HINDI,
+                        session = publicSession,
+                        summary = PublicSummary(totalCattle = 10, healthyCattle = 10),
+                        cattle = emptyList(),
+                        feedLogs = emptyList(),
+                        finance = emptyList(),
+                        donations = emptyList(),
+                        onNavigate = {},
+                        onQuickAddCattle = {},
+                        onQuickAddFeed = {},
+                        onQuickAddExpense = {}
+                    )
+                    1 -> AdminDashboardScreen(
+                        language = AppLanguage.HINDI,
+                        session = adminSession,
+                        cattle = emptyList(),
+                        health = emptyList(),
+                        feedLogs = emptyList(),
+                        staffAccounts = emptyList(),
+                        finance = emptyList(),
+                        donations = emptyList(),
+                        sponsorships = emptyList(),
+                        compost = emptyList(),
+                        onNavigate = {},
+                        onQuickAddCattle = {},
+                        onQuickAddFeed = {},
+                        onQuickAddExpense = {}
+                    )
+                    else -> StaffDashboardScreen(
+                        language = AppLanguage.HINDI,
+                        session = staffSession,
+                        cattle = emptyList(),
+                        feedLogs = emptyList(),
+                        onNavigate = {},
+                        onQuickAddCattle = {},
+                        onQuickAddFeed = {},
+                        onQuickAddExpense = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_hero_card").assertIsDisplayed()
+
+        screenIndex = 1
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("admin_header_card").assertIsDisplayed()
+
+        screenIndex = 2
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("staff_header_card").assertIsDisplayed()
+    }
+}

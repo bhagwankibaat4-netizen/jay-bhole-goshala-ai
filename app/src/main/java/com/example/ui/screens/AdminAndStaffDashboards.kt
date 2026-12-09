@@ -31,6 +31,7 @@ import com.example.core.GosalaBrand
 import com.example.core.QrAndExportUtils
 import com.example.core.str
 import com.example.data.model.*
+import com.example.ui.components.AdMobBanner
 import com.example.ui.components.DashboardCowPhotoStrip
 import com.example.ui.components.GosalaOfficialLogo
 import com.example.ui.components.MetricStatCard
@@ -97,14 +98,19 @@ fun AdminDashboardScreen(
         HomeModuleTile(Routes.PROFILE, str(language, "सेटिंग्स व\nऑडिट लॉग", "Settings &\nAudit Trail"), Icons.Default.AdminPanelSettings, Color(0xFF3949AB), Color(0xFFE8EAF6), "admin_mod_settings")
     )
 
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .testTag("admin_dashboard_root"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("admin_dashboard_root"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         // 1. Dedicated Admin Control Header + Devotional Identity
         item {
             Card(
@@ -521,6 +527,12 @@ fun AdminDashboardScreen(
                 }
             }
         }
+        }
+
+        AdMobBanner(
+            modifier = Modifier.fillMaxWidth(),
+            testTag = "admin_admob_banner"
+        )
     }
 }
 
@@ -703,14 +715,19 @@ fun StaffDashboardScreen(
         }
     }
 
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .testTag("staff_dashboard_root"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("staff_dashboard_root"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         item {
             Card(
                 modifier = Modifier
@@ -935,6 +952,12 @@ fun StaffDashboardScreen(
                 }
             }
         }
+        }
+
+        AdMobBanner(
+            modifier = Modifier.fillMaxWidth(),
+            testTag = "staff_admob_banner"
+        )
     }
 }
 

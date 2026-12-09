@@ -1,3 +1,6 @@
 <resources>
     <string name="app_name">जय भोले गौशाला</string>
+    <!-- Replace with your live AdMob App ID (ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY) before production release -->
+    <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
+    <string name="admob_banner_content_description">Sponsored banner advertisement</string>
 </resources>

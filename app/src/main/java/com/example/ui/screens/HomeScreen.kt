@@ -34,6 +34,7 @@ import com.example.core.GosalaBrand
 import com.example.core.QrAndExportUtils
 import com.example.core.str
 import com.example.data.model.*
+import com.example.ui.components.AdMobBanner
 import com.example.ui.components.DashboardCowPhotoStrip
 import com.example.ui.components.GosalaAsyncResourceImage
 import com.example.ui.components.GosalaOfficialLogo
@@ -217,14 +218,19 @@ fun HomeScreen(
         }
     }
 
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .testTag("public_dashboard_root"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("public_dashboard_root"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         // 1. DEVOTIONAL HERO SECTION (Lord Shiva, Cow, Trees, Golden Sunlight)
         item {
             Card(
@@ -700,6 +706,12 @@ fun HomeScreen(
                 )
             }
         }
+        }
+
+        AdMobBanner(
+            modifier = Modifier.fillMaxWidth(),
+            testTag = "home_admob_banner"
+        )
     }
 
     if (isPublic) {

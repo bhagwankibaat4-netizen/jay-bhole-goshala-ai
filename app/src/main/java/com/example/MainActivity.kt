@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -104,6 +105,9 @@ class MainActivity : ComponentActivity() {
         configureAppCheck(this, intent)
         captureNotificationDeepLink(intent)
         enableEdgeToEdge()
+        lifecycleScope.launch(Dispatchers.IO) {
+            AdMobInitializer.initializeOnce(applicationContext)
+        }
 
         setContent {
             val context = LocalContext.current
