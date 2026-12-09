@@ -26,7 +26,11 @@ data class GatewayOrderResult(
     val razorpayKeyId: String = "",
     val amountPaise: Long = 0L,
     val receiptNumber: String = "",
-    val checkoutUrl: String = ""
+    val checkoutUrl: String = "",
+    val dynamicQrEnabled: Boolean = false,
+    val qrId: String = "",
+    val qrImageUrl: String = "",
+    val upiQrString: String = ""
 )
 
 data class GatewayVerifyResult(
@@ -65,7 +69,8 @@ class DonationPaymentGatewayRepository(
         baseUrl: String,
         donation: Donation,
         idempotencyKey: String,
-        language: AppLanguage
+        language: AppLanguage,
+        requestDynamicQr: Boolean = true
     ): GatewayOrderResult = withContext(Dispatchers.IO) {
         val cleanBase = normalizeFunctionsBaseUrl(baseUrl)
         val payload = JSONObject().apply {
@@ -77,6 +82,7 @@ class DonationPaymentGatewayRepository(
             put("purpose", donation.purpose)
             put("anonymous", donation.anonymous)
             put("idempotencyKey", idempotencyKey)
+            put("requestDynamicQr", requestDynamicQr)
         }.toString()
 
         val resp = callAuthedFunction("$cleanBase/createDonationOrder", payload)
@@ -123,7 +129,11 @@ class DonationPaymentGatewayRepository(
                 .orEmpty(),
             amountPaise = json?.optLong("amountPaise", 0L) ?: 0L,
             receiptNumber = json?.optString("receiptNumber").orEmpty(),
-            checkoutUrl = json?.optString("checkoutUrl").orEmpty()
+            checkoutUrl = json?.optString("checkoutUrl").orEmpty(),
+            dynamicQrEnabled = json?.optBoolean("dynamicQrEnabled", false) == true,
+            qrId = json?.optString("qrId").orEmpty(),
+            qrImageUrl = json?.optString("qrImageUrl").orEmpty(),
+            upiQrString = json?.optString("upiQrString").orEmpty()
         )
     }
 
@@ -208,7 +218,7 @@ class DonationPaymentGatewayRepository(
 
         val json = runCatching { JSONObject(resp.body) }.getOrNull()
         val paymentStatus = json?.optString("paymentStatus").orEmpty().ifBlank { "FAILED" }
-        GatewayVerifyResult(
+        return@withContext GatewayVerifyResult(
             ok = false,
             httpStatus = resp.statusCode,
             errorCode = extractErrorCode(json).ifBlank { "PAYMENT_FAILED" },
@@ -222,6 +232,89 @@ class DonationPaymentGatewayRepository(
             paymentStatus = paymentStatus,
             receiptNumber = json?.optString("receiptNumber").orEmpty(),
             receiptId = json?.optString("receiptId").orEmpty()
+        )
+    }
+
+    suspend fun reportPaymentCancelled(
+        baseUrl: String,
+        donationId: String,
+        orderId: String,
+        reason: String,
+        language: AppLanguage
+    ): GatewayVerifyResult = withContext(Dispatchers.IO) {
+        val cleanBase = normalizeFunctionsBaseUrl(baseUrl)
+        val payload = JSONObject().apply {
+            put("donationId", donationId)
+            put("orderId", orderId)
+            put("paymentCancelled", true)
+            put("failureReason", reason.trim().take(240))
+        }.toString()
+
+        val resp = callAuthedFunction("$cleanBase/verifyDonationPayment", payload)
+            ?: return@withContext GatewayVerifyResult(
+                ok = false,
+                httpStatus = 401,
+                errorCode = "AUTH_REQUIRED",
+                paymentStatus = "CANCELLED",
+                message = if (language == AppLanguage.HINDI) {
+                    "भुगतान रद्द करने के लिए लॉगिन आवश्यक है।"
+                } else {
+                    "Sign-in required to cancel payment."
+                }
+            )
+        val json = runCatching { JSONObject(resp.body) }.getOrNull()
+        val paymentStatus = json?.optString("paymentStatus").orEmpty().ifBlank { "CANCELLED" }
+        GatewayVerifyResult(
+            ok = false,
+            httpStatus = resp.statusCode,
+            errorCode = extractErrorCode(json).ifBlank { "PAYMENT_CANCELLED" },
+            message = extractLocalizedMessage(json, language).ifBlank {
+                if (language == AppLanguage.HINDI) "भुगतान रद्द किया गया (CANCELLED)।" else "Payment cancelled."
+            },
+            paymentStatus = paymentStatus,
+            receiptNumber = json?.optString("receiptNumber").orEmpty(),
+            receiptId = json?.optString("receiptId").orEmpty()
+        )
+    }
+
+    suspend fun checkDonationStatus(
+        baseUrl: String,
+        donationId: String,
+        language: AppLanguage
+    ): GatewayVerifyResult = withContext(Dispatchers.IO) {
+        val cleanBase = normalizeFunctionsBaseUrl(baseUrl)
+        val payload = JSONObject().apply {
+            put("donationId", donationId)
+        }.toString()
+
+        val resp = callAuthedFunction("$cleanBase/checkDonationPaymentStatus", payload)
+            ?: return@withContext GatewayVerifyResult(
+                ok = false,
+                httpStatus = 401,
+                errorCode = "AUTH_REQUIRED",
+                message = if (language == AppLanguage.HINDI) {
+                    "स्थिति जाँचने के लिए लॉगिन और App Check आवश्यक है।"
+                } else {
+                    "Sign-in and App Check required to check payment status."
+                }
+            )
+        val json = runCatching { JSONObject(resp.body) }.getOrNull()
+        val paymentStatus = json?.optString("paymentStatus").orEmpty()
+        val verified = (json?.optBoolean("verified", false) == true) || paymentStatus == "VERIFIED_SUCCESS"
+        GatewayVerifyResult(
+            ok = resp.statusCode in 200..299 && verified,
+            httpStatus = resp.statusCode,
+            errorCode = extractErrorCode(json),
+            message = extractLocalizedMessage(json, language).ifBlank {
+                if (verified) {
+                    if (language == AppLanguage.HINDI) "भुगतान सत्यापित हो गया।" else "Payment verified."
+                } else {
+                    if (language == AppLanguage.HINDI) "वर्तमान स्थिति: $paymentStatus" else "Current status: $paymentStatus"
+                }
+            },
+            paymentStatus = paymentStatus,
+            receiptNumber = json?.optString("receiptNumber").orEmpty(),
+            receiptId = json?.optString("donationId").orEmpty()
         )
     }
 

@@ -121,14 +121,19 @@ object AuthValidator {
             )
 
             code == "ERROR_WRONG_PASSWORD" ||
-                code == "ERROR_INVALID_CREDENTIAL" ||
-                code == "INVALID_LOGIN_CREDENTIALS" ||
-                msg.contains("INVALID_LOGIN_CREDENTIALS", ignoreCase = true) ||
-                msg.contains("wrong password", ignoreCase = true) ||
-                msg.contains("supplied auth credential is incorrect", ignoreCase = true) -> AuthActionResult.Failure(
+                msg.contains("wrong password", ignoreCase = true) -> AuthActionResult.Failure(
                 messageHi = "ईमेल या पासवर्ड गलत है। कृपया सही जानकारी दर्ज करें या 'पासवर्ड भूल गए?' का उपयोग करें।",
                 messageEn = "Incorrect email or password. Please verify your credentials or use Forgot Password.",
                 errorCode = code.ifBlank { "ERROR_WRONG_PASSWORD" }
+            )
+
+            code == "ERROR_INVALID_CREDENTIAL" ||
+                code == "INVALID_LOGIN_CREDENTIALS" ||
+                msg.contains("INVALID_LOGIN_CREDENTIALS", ignoreCase = true) ||
+                msg.contains("supplied auth credential is incorrect", ignoreCase = true) -> AuthActionResult.Failure(
+                messageHi = "ईमेल या पासवर्ड गलत है, या यह खाता पहले Google से बना था / अभी पंजीकृत नहीं है। कृपया 'पासवर्ड भूल गए?', 'Google से साइन इन करें' या 'नया अकाउंट' आज़माएँ।",
+                messageEn = "Incorrect email or password, or this account uses Google Sign-In or isn't registered yet. Try Forgot Password, Google Sign-In, or Sign Up.",
+                errorCode = code.ifBlank { "ERROR_INVALID_CREDENTIAL" }
             )
 
             code == "ERROR_USER_NOT_FOUND" ||

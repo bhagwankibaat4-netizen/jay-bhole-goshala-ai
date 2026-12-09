@@ -424,10 +424,10 @@ fun AdminDashboardScreen(
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = if (hasUploadedQr) {
-                            str(language, "UPI QR फोटो: अपलोड है", "UPI QR Photo: Uploaded")
-                        } else {
-                            str(language, "UPI QR फोटो: अपलोड नहीं", "UPI QR Photo: Not uploaded")
+                        text = when {
+                            hasUploadedQr -> str(language, "UPI QR फोटो: कस्टम QR अपलोड है", "UPI QR Photo: Custom QR Uploaded")
+                            publicPaymentConfig.isInitialKotakQrActive() -> str(language, "UPI QR फोटो: Kotak 811 प्रारंभिक QR सक्रिय", "UPI QR Photo: Kotak 811 Initial QR Active")
+                            else -> str(language, "UPI QR फोटो: अपलोड नहीं (ऑटो जनरेटेड सक्रिय)", "UPI QR Photo: Auto-Generated UPI QR")
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = DarkText

@@ -155,7 +155,7 @@ class AuthSessionRepository(
             throw e
         } catch (e: Exception) {
             pendingNameByEmail.remove(cleanEmail)
-            Log.e(TAG, "Email/Password sign-up failed", e)
+            logAuthFailure("Email/Password sign-up", e)
             AuthValidator.mapFirebaseAuthException(e)
         }
     }
@@ -187,7 +187,7 @@ class AuthSessionRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Email/Password sign-in failed", e)
+            logAuthFailure("Email/Password sign-in", e)
             AuthValidator.mapFirebaseAuthException(e)
         }
     }
@@ -210,8 +210,23 @@ class AuthSessionRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Password reset email failed", e)
+            logAuthFailure("Password reset email", e)
             AuthValidator.mapFirebaseAuthException(e)
+        }
+    }
+
+    private fun logAuthFailure(action: String, e: Exception) {
+        when (e) {
+            is com.google.firebase.auth.FirebaseAuthInvalidCredentialsException,
+            is com.google.firebase.auth.FirebaseAuthInvalidUserException,
+            is com.google.firebase.auth.FirebaseAuthUserCollisionException,
+            is com.google.firebase.auth.FirebaseAuthWeakPasswordException,
+            is com.google.firebase.FirebaseNetworkException -> {
+                Log.w(TAG, "$action rejected: ${e.message}")
+            }
+            else -> {
+                Log.e(TAG, "$action failed", e)
+            }
         }
     }
 
@@ -349,15 +364,16 @@ class AuthSessionRepository(
                     }
                 }
 
-                // 2. Check trusted Admin authorization (/admins/{uid} active OR bootstrapped verified owner email)
+                // 2. Check trusted Admin authorization (/admins/{uid} active OR bootstrapped verified owner email OR /users/{uid} role == ADMIN)
+                val isUserRoleAdmin = userSnap.exists() && userSnap.getString("role") == "ADMIN"
                 val isBootstrapped = user.isEmailVerified && email == BOOTSTRAPPED_ADMIN_EMAIL
                 val adminRef = db.collection("admins").document(uid)
                 val adminSnap = getDocumentFresh(adminRef)
                 val hasActiveAdminRecord = adminSnap.exists() && (adminSnap.getBoolean("active") != false)
 
-                if (isBootstrapped || hasActiveAdminRecord) {
-                    // Ensure bootstrapped owner has an authoritative /admins/{uid} document
-                    if (isBootstrapped && !adminSnap.exists()) {
+                if (isBootstrapped || hasActiveAdminRecord || isUserRoleAdmin) {
+                    // Ensure admin has an authoritative /admins/{uid} document
+                    if (!adminSnap.exists()) {
                         try {
                             withTimeoutOrNull(4_000L) {
                                 adminRef.set(

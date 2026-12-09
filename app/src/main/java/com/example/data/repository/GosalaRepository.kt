@@ -1609,13 +1609,20 @@ class GosalaRepository(
         db.collection("payment_config").document("public")
             .snapshots()
             .map { snap ->
-                snap.toObject(PublicPaymentConfig::class.java, ServerTimestampBehavior.ESTIMATE)
-                    ?: PublicPaymentConfig()
+                val parsed = snap.toObject(PublicPaymentConfig::class.java, ServerTimestampBehavior.ESTIMATE)
+                when {
+                    !snap.exists() || parsed == null -> PublicPaymentConfig.defaultInitial()
+                    parsed.paymentsEnabled &&
+                        parsed.upiVpa.isBlank() &&
+                        parsed.upiQrImageUrl.isBlank() &&
+                        parsed.updatedBy.isBlank() -> PublicPaymentConfig.defaultInitial()
+                    else -> parsed
+                }
             }
             .catch { err ->
                 if (err is CancellationException) throw err
-                Log.w(TAG, "payment_config/public unavailable yet (${err.message}); using defaults")
-                emit(PublicPaymentConfig())
+                Log.w(TAG, "payment_config/public unavailable yet (${err.message}); using initial Kotak 811 defaults")
+                emit(PublicPaymentConfig.defaultInitial())
             }
             .flowOn(Dispatchers.Default)
 
@@ -1796,10 +1803,7 @@ class GosalaRepository(
         val safeDonorName = if (donation.anonymous) {
             "गुप्त दाता / Anonymous Donor"
         } else {
-            donation.donorName.trim().take(100)
-        }
-        if (safeDonorName.isBlank()) {
-            return Result.failure(IllegalArgumentException("दानदाता का नाम दर्ज करें या गुप्त दान चुनें।"))
+            donation.donorName.trim().take(100).ifBlank { "गौसेवक / Donor" }
         }
         val today = QrAndExportUtils.todayIso()
         val finalRef = donation.paymentProviderRef.trim().take(120)
@@ -1810,6 +1814,26 @@ class GosalaRepository(
                 val existingSnap = docRef.get().await()
                 if (existingSnap.exists()) {
                     throw IllegalStateException("यह दान अनुरोध पहले ही दर्ज हो चुका है (Duplicate prevented)।")
+                }
+            }
+            if (safeMode == "UPI" && finalRef.isNotBlank()) {
+                val existingUtrSnap = runCatching {
+                    db.collection("donations")
+                        .whereEqualTo("donorUid", uid)
+                        .limit(200)
+                        .get()
+                        .await()
+                }.getOrNull()
+                val hasActiveDupUtr = existingUtrSnap?.documents?.any { d ->
+                    val archived = d.getBoolean("archived") == true
+                    val st = d.getString("paymentStatus").orEmpty().uppercase()
+                    val ref = d.getString("paymentProviderRef").orEmpty().trim()
+                    !archived &&
+                        ref.equals(finalRef, ignoreCase = true) &&
+                        (st == "PENDING_VERIFICATION" || st == "VERIFIED_SUCCESS")
+                } == true
+                if (hasActiveDupUtr) {
+                    throw IllegalStateException("यह Transaction ID / UTR ($finalRef) पहले ही दर्ज हो चुका है (Duplicate prevented)।")
                 }
             }
             val payload = donation.copy(
@@ -1880,25 +1904,56 @@ class GosalaRepository(
         val reconStatus = when (safeStatus) {
             "VERIFIED_SUCCESS" -> "ADMIN_VERIFIED"
             "FAILED" -> "FAILED"
+            "CANCELLED" -> "CANCELLED"
             "REFUNDED" -> "REFUNDED"
             else -> "PENDING"
         }
         val txStatus = when (safeStatus) {
             "VERIFIED_SUCCESS" -> "SUCCESS"
             "FAILED" -> "FAILED"
+            "CANCELLED" -> "CANCELLED"
             "REFUNDED" -> "REFUNDED"
             else -> "PENDING"
         }
 
         return safeWrite("donations/$donationId", OperationType.UPDATE) {
             val docRef = db.collection("donations").document(donationId)
+            val currentDon = runCatching {
+                docRef.get().await().toObject(Donation::class.java)
+            }.getOrNull()
+            if (safeStatus == "VERIFIED_SUCCESS" &&
+                currentDon != null &&
+                currentDon.paymentMode.equals("UPI", ignoreCase = true) &&
+                currentDon.paymentProviderRef.isNotBlank()
+            ) {
+                val refToVerify = currentDon.paymentProviderRef.trim()
+                val matchSnap = runCatching {
+                    db.collection("donations")
+                        .whereEqualTo("paymentProviderRef", refToVerify)
+                        .limit(10)
+                        .get()
+                        .await()
+                }.getOrNull()
+                val dupVerifiedExists = matchSnap?.documents?.any { d ->
+                    d.id != donationId &&
+                        d.getBoolean("archived") != true &&
+                        d.getString("paymentStatus").orEmpty().equals("VERIFIED_SUCCESS", ignoreCase = true)
+                } == true
+                if (dupVerifiedExists) {
+                    throw IllegalStateException("यह Transaction ID / UTR ($refToVerify) पहले से किसी अन्य सत्यापित दान में उपयोग हो चुका है।")
+                }
+            }
             val updates = mutableMapOf<String, Any>(
                 "paymentStatus" to safeStatus,
                 "transactionStatus" to txStatus,
                 "reconciliationStatus" to reconStatus,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            if (safeStatus == "FAILED" && reason.isNotBlank()) {
+            if (safeStatus == "VERIFIED_SUCCESS") {
+                updates["verifiedAt"] = FieldValue.serverTimestamp()
+                updates["verifiedBy"] = session.uid
+            }
+            if ((safeStatus == "FAILED" || safeStatus == "CANCELLED") && reason.isNotBlank()) {
                 updates["failureReason"] = reason.trim().take(240)
             }
             docRef.update(updates).await()
@@ -1908,7 +1963,7 @@ class GosalaRepository(
                     "status" to txStatus,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                if (safeStatus == "FAILED" && reason.isNotBlank()) {
+                if ((safeStatus == "FAILED" || safeStatus == "CANCELLED") && reason.isNotBlank()) {
                     txUpdates["failureReason"] = reason.trim().take(240)
                 }
                 db.collection("payment_transactions").document("tx_$donationId")
@@ -1921,17 +1976,31 @@ class GosalaRepository(
                     val snap = docRef.get().await()
                     val don = snap.toObject(Donation::class.java)
                     if (don != null) {
-                        db.collection("donation_receipts").document(donationId).set(
-                            buildDonationReceiptMirrorMap(
-                                donationId = donationId,
-                                donation = don,
-                                verifiedByUid = session.uid
-                            )
-                        ).await()
+                        val rcptMap = buildDonationReceiptMirrorMap(
+                            donationId = donationId,
+                            donation = don,
+                            verifiedByUid = session.uid
+                        )
+                        db.collection("donation_receipts").document(donationId).set(rcptMap).await()
+                        db.collection("donationReceipts").document(donationId).set(rcptMap).await()
                     }
                 }
             }
 
+            runCatching {
+                db.collection("donationAuditLogs").document().set(
+                    mapOf(
+                        "actorUid" to session.uid,
+                        "actorName" to session.displayName.take(100),
+                        "actorRole" to session.role.name,
+                        "action" to "UPDATE_STATUS",
+                        "donationId" to donationId,
+                        "paymentStatus" to safeStatus,
+                        "summary" to "Donation status -> $safeStatus ${reason.take(80)}".trim(),
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
             logAudit(session, "UPDATE", "donations", donationId, "Donation status -> $safeStatus ${reason.take(80)}".trim())
         }
     }
@@ -2020,28 +2089,59 @@ class GosalaRepository(
     }
 
     suspend fun deleteDonation(session: UserSession, donationId: String): Result<Unit> {
-        if (!session.canDelete(AppModule.DONATIONS)) {
-            return Result.failure(SecurityException("दान प्रविष्टि हटाने की अनुमति नहीं है।"))
+        if (!session.canDelete(AppModule.DONATIONS) || session.role != UserRole.ADMIN) {
+            return Result.failure(SecurityException("दान प्रविष्टि हटाने / आर्काइव करने की अनुमति केवल Admin को है।"))
         }
         if (donationId.isBlank()) {
             return Result.failure(IllegalArgumentException("अमान्य दान आईडी।"))
         }
         return safeWrite("donations/$donationId", OperationType.DELETE) {
-            // MANDATORY AUDIT INTEGRITY: Never delete a donation record unless its Audit Log entry succeeds first!
-            val auditRef = db.collection("auditLogs").document()
-            auditRef.set(
+            val docRef = db.collection("donations").document(donationId)
+            val snap = docRef.get().await()
+            val curStatus = snap.getString("paymentStatus").orEmpty()
+            val actionName = if (curStatus == "VERIFIED_SUCCESS") "SOFT_ARCHIVE" else "DELETE"
+            val summaryText = if (curStatus == "VERIFIED_SUCCESS") {
+                "Soft-archived verified donation record $donationId"
+            } else {
+                "Deleted donation record $donationId"
+            }
+            // MANDATORY AUDIT INTEGRITY: Never mutate/delete a donation record unless Audit Logs succeed first!
+            db.collection("auditLogs").document().set(
                 mapOf(
                     "actorUid" to session.uid,
                     "actorName" to session.displayName.take(100),
                     "actorRole" to session.role.name,
-                    "action" to "DELETE",
+                    "action" to actionName,
                     "module" to "donations",
                     "entityId" to donationId,
-                    "summary" to "Deleted donation record $donationId",
+                    "summary" to summaryText,
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-            db.collection("donations").document(donationId).delete().await()
+            runCatching {
+                db.collection("donationAuditLogs").document().set(
+                    mapOf(
+                        "actorUid" to session.uid,
+                        "actorName" to session.displayName.take(100),
+                        "actorRole" to session.role.name,
+                        "action" to actionName,
+                        "donationId" to donationId,
+                        "paymentStatus" to curStatus,
+                        "summary" to summaryText,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            if (curStatus == "VERIFIED_SUCCESS") {
+                docRef.update(
+                    mapOf(
+                        "archived" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.delete().await()
+            }
         }
     }
 

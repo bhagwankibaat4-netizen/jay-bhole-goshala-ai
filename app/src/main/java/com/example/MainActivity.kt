@@ -1127,8 +1127,17 @@ private fun GosalaAuthenticatedShell(
                                 onSavePublicPaymentConfig = { cfg ->
                                     gosalaViewModel.savePublicPaymentConfig(cfg, language, appContext)
                                 },
+                                onSavePublicPaymentConfigAsync = { cfg ->
+                                    gosalaViewModel.savePublicPaymentConfigWithResult(cfg, language, appContext)
+                                },
                                 onReportOnlineDonationFailure = { donId, ordId, payId, reason ->
                                     gosalaViewModel.reportOnlineDonationFailure(donId, ordId, payId, reason, language)
+                                },
+                                onReportOnlineDonationCancelled = { donId, ordId, reason ->
+                                    gosalaViewModel.reportOnlineDonationCancelled(donId, ordId, reason, language)
+                                },
+                                onCheckOnlineDonationStatus = { donId ->
+                                    gosalaViewModel.checkOnlineDonationStatus(donId, language)
                                 },
                                 onVerifyDonationWithReason = { donId, status, reason ->
                                     gosalaViewModel.verifyDonation(donId, status, language, reason)

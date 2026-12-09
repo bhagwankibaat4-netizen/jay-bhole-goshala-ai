@@ -802,3 +802,430 @@ test('Web Donation Checkout & Auth/AppCheck Banner: supports tr ref, auth states
   assert.equal(verifyRes.data.paymentStatus, 'VERIFIED_SUCCESS');
 });
 
+test('Online Donation v2 Web: ₹1,001 UI preset, optional name, Dynamic QR DOM, status check & cancellation', async () => {
+  // 1. UI presets include 1001 & optional donor name validation
+  assert.deepEqual(Array.from(app.DONATION_UI_PRESET_AMOUNTS), [51, 101, 251, 501, 1001, 1100, 2100]);
+  assert.equal(
+    app.validateWebDonationForm(
+      { amountInr: 1001, donorName: '', donorPhone: '', anonymous: false, paymentMode: 'RAZORPAY' },
+      'hi',
+      { requireDonorName: false }
+    ),
+    null
+  );
+  assert.ok(
+    app.validateWebDonationForm(
+      { amountInr: 1001, donorName: 'A', anonymous: false, paymentMode: 'RAZORPAY' },
+      'en',
+      { requireDonorName: false }
+    )
+  );
+
+  // 2. CANCELLED status never unlocks receipt or WhatsApp share
+  assert.equal(app.isWebDonationReceiptUnlocked({ paymentStatus: 'CANCELLED', receiptNumber: 'JBGS-1' }), false);
+  assert.equal(app.buildDonationReceiptWhatsAppUrl({ paymentStatus: 'CANCELLED', receiptNumber: 'JBGS-1' }, 'hi'), null);
+
+  // 3. checkDonationPaymentStatus attaches Authorization & AppCheck headers and handles VERIFIED_SUCCESS
+  let statusUrlCalled = '';
+  let statusAuth = '';
+  let statusAc = '';
+  const statusRes = await app.checkWebDonationStatus(
+    'don_v2_9',
+    'https://us-central1-gen-lang-client-0821187064.cloudfunctions.net',
+    async (url, opts) => {
+      statusUrlCalled = url;
+      statusAuth = opts.headers.Authorization;
+      statusAc = opts.headers['X-Firebase-AppCheck'];
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          verified: true,
+          paymentStatus: 'VERIFIED_SUCCESS',
+          receiptNumber: 'JBGS-DON-909',
+          paymentId: 'pay_909'
+        })
+      };
+    },
+    {
+      idToken: 'web-id-tok-2',
+      appCheckToken: 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhYzIifQ.sig9876543210'
+    }
+  );
+  assert.ok(statusUrlCalled.endsWith('/checkDonationPaymentStatus'));
+  assert.equal(statusAuth, 'Bearer web-id-tok-2');
+  assert.ok(statusAc.startsWith('eyJ'));
+  assert.equal(statusRes.ok, true);
+  assert.equal(statusRes.data.paymentStatus, 'VERIFIED_SUCCESS');
+
+  // 4. Cancelled payment via verifyWebRazorpayPayment returns ok=false cleanly
+  const cancelRes = await app.verifyWebRazorpayPayment(
+    { donationId: 'don_v2_9', orderId: 'order_v2_9', paymentCancelled: true, failureReason: 'Cancelled by donor' },
+    'https://us-central1-gen-lang-client-0821187064.cloudfunctions.net',
+    async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: false, verified: false, paymentStatus: 'CANCELLED' })
+    }),
+    { idToken: 'web-id-tok-2' }
+  );
+  assert.equal(cancelRes.ok, false);
+  assert.equal(cancelRes.data.paymentStatus, 'CANCELLED');
+
+  // 5. DOM anchors for ₹1,001 preset, SHED_MAINTENANCE, GENERAL, Dynamic QR & Confirmation Modal exist cleanly and zero secrets leak
+  const html = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
+  const appJs = fs.readFileSync(path.resolve(__dirname, 'app.js'), 'utf8');
+  assert.ok(html.includes('data-amount="1001"'));
+  assert.ok(html.includes('value="SHED_MAINTENANCE"'));
+  assert.ok(html.includes('value="GENERAL"'));
+  for (const id of [
+    'donDynamicQrWrap',
+    'donDynamicQrImg',
+    'donGatewayActionRow',
+    'donCheckStatusBtn',
+    'donCancelOrderBtn',
+    'donConfirmModal',
+    'donConfirmSummary',
+    'donConfirmProceedBtn',
+    'donConfirmBackBtn'
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `Expected hosting/index.html to contain id="${id}"`);
+  }
+  assert.equal(/RAZORPAY_WEBHOOK_SECRET|RAZORPAY_KEY_SECRET/.test(appJs), false);
+});
+
+test('Editable UPI System: Kotak 811 initial defaults, live Admin override, QR removal & rules audit', async () => {
+  // 1. Initial Kotak 811 defaults apply when Firestore payment_config/public is uninitialized/missing
+  const initCfg = app.parsePublicPaymentConfigDoc(null);
+  assert.equal(initCfg.paymentsEnabled, true);
+  assert.equal(initCfg.upiVpa, '7016349563@kotakbank');
+  assert.equal(initCfg.upiPayeeName, 'Lovkush Singh Baghel');
+  assert.equal(app.isInitialKotakWebDefault(initCfg), true);
+  assert.equal(app.hasWebOfficialUpiOrQr(initCfg), true);
+
+  const fetchedInit = await app.fetchPublicPaymentConfigFromFirestore(async () => ({
+    ok: false,
+    status: 404,
+    json: async () => ({})
+  }));
+  assert.equal(fetchedInit.upiVpa, '7016349563@kotakbank');
+  assert.equal(fetchedInit.upiPayeeName, 'Lovkush Singh Baghel');
+  assert.equal(app.isInitialKotakWebDefault(fetchedInit), true);
+
+  // Bundled initial Kotak 811 QR PNG exists on disk inside /hosting/assets/
+  const kotakAssetPath = path.resolve(__dirname, 'assets', 'kotak-811-initial-qr.png');
+  assert.ok(fs.existsSync(kotakAssetPath), 'Expected /hosting/assets/kotak-811-initial-qr.png to exist');
+  assert.ok(fs.statSync(kotakAssetPath).size > 5000, 'Expected valid PNG size for Kotak 811 QR');
+
+  // 2. Live Admin update (new uploaded QR + new UPI ID) immediately overrides Kotak defaults on Web
+  const adminUpdatedDoc = {
+    fields: {
+      paymentsEnabled: { booleanValue: true },
+      upiVpa: { stringValue: 'jaybhole@sbi' },
+      upiPayeeName: { stringValue: 'Jay Bhole Gosala Trust' },
+      upiQrImageUrl: { stringValue: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0821187064.firebasestorage.app/o/payment_qr%2Fqr_v2.png?alt=media' },
+      updatedBy: { stringValue: 'admin_uid_1' }
+    }
+  };
+  const liveUpdated = await app.fetchPublicPaymentConfigFromFirestore(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => adminUpdatedDoc
+  }));
+  assert.equal(liveUpdated.upiVpa, 'jaybhole@sbi');
+  assert.equal(liveUpdated.upiPayeeName, 'Jay Bhole Gosala Trust');
+  assert.equal(app.isInitialKotakWebDefault(liveUpdated), false);
+
+  // 3. Removing old uploaded QR while keeping new VPA clears image cleanly
+  const removedQrCfg = app.parsePublicPaymentConfigDoc({
+    fields: {
+      paymentsEnabled: { booleanValue: true },
+      upiVpa: { stringValue: 'jaybhole@sbi' },
+      upiPayeeName: { stringValue: 'Jay Bhole Gosala Trust' },
+      upiQrImageUrl: { stringValue: '' },
+      updatedBy: { stringValue: 'admin_uid_1' }
+    }
+  });
+  assert.equal(removedQrCfg.upiQrImageUrl, '');
+  assert.equal(app.isInitialKotakWebDefault(removedQrCfg), false);
+  assert.equal(app.hasWebOfficialUpiOrQr(removedQrCfg), true);
+
+  // 4. Verify Firestore & Storage Security Rules strictly guard payment_config & payment_qr to Admin only
+  const fsRules = fs.readFileSync(path.resolve(__dirname, '..', 'firestore.rules'), 'utf8');
+  const stRules = fs.readFileSync(path.resolve(__dirname, '..', 'storage.rules'), 'utf8');
+  assert.ok(fsRules.includes("match /payment_config/{docId}"));
+  assert.ok(fsRules.includes("allow create, update: if isAdmin() && docId == 'public' && isValidPaymentConfig(incoming());"));
+  assert.ok(stRules.includes("match /payment_qr/{fileName}"));
+  assert.ok(stRules.includes("allow create, update: if isAdminInDb() && isValidImageUpload();"));
+  assert.ok(stRules.includes("allow delete: if isAdminInDb();"));
+});
+
+test('Real Web DOM UI journey: /donate displays Kotak 811 QR, reflects live Admin QR/UPI edits, handles ₹1 custom amount & Razorpay Test Mode checkout', async () => {
+  const vm = await import('node:vm');
+  const html = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
+  const qrJsCode = fs.readFileSync(path.resolve(__dirname, 'qrcode.js'), 'utf8');
+  const appJsCode = fs.readFileSync(path.resolve(__dirname, 'app.js'), 'utf8');
+
+  // Collect every element ID declared in hosting/index.html into lightweight interactive DOM nodes
+  const elements = new Map();
+  function makeClassList() {
+    const set = new Set();
+    return {
+      add: (...cls) => cls.forEach((c) => set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      toggle: (c, force) => {
+        if (force === undefined) {
+          if (set.has(c)) { set.delete(c); return false; }
+          set.add(c); return true;
+        }
+        if (force) { set.add(c); return true; }
+        set.delete(c); return false;
+      },
+      contains: (c) => set.has(c)
+    };
+  }
+  function makeNode(id, tagName = 'div') {
+    const listeners = {};
+    const attrs = {};
+    const node = {
+      id,
+      tagName: tagName.toUpperCase(),
+      value: id === 'donAmountInput' ? '501' : id === 'donPurposeSelect' ? 'GAU_SEVA' : '',
+      checked: false,
+      disabled: false,
+      href: '#',
+      textContent: '',
+      classList: makeClassList(),
+      children: [],
+      appendChild(c) { this.children.push(c); return c; },
+      removeChild(c) { this.children = this.children.filter((x) => x !== c); },
+      get firstChild() { return this.children[0] || null; },
+      setAttribute(k, v) { attrs[k] = String(v); if (k === 'src') this.src = String(v); },
+      getAttribute(k) { return attrs[k] !== undefined ? attrs[k] : (k === 'src' ? (this.src || null) : null); },
+      addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+      dispatchEvent(evt) {
+        const e = Object.assign({ preventDefault() {}, target: node }, evt);
+        for (const fn of listeners[evt.type] || []) fn(e);
+      },
+      focus() {},
+      click() {},
+      closest() { return null; },
+      querySelectorAll() { return []; },
+      getContext() {
+        return {
+          fillStyle: '',
+          fillRect() {}
+        };
+      },
+      toDataURL() { return 'data:image/png;base64,iVBORw0KGgo='; }
+    };
+    return node;
+  }
+
+  for (const m of html.matchAll(/<([a-zA-Z0-9]+)[^>]*\bid="([^"]+)"/g)) {
+    elements.set(m[2], makeNode(m[2], m[1]));
+  }
+  // Preset amount buttons inside #donPresetGrid
+  const presetNodes = [];
+  for (const m of html.matchAll(/class="amount-chip([^"]*)"\s+data-amount="(\d+)"/g)) {
+    const pNode = makeNode('preset_' + m[2], 'button');
+    pNode.setAttribute('data-amount', m[2]);
+    if (m[1].includes('active')) pNode.classList.add('active');
+    presetNodes.push(pNode);
+  }
+  const presetGrid = elements.get('donPresetGrid');
+  presetGrid.querySelectorAll = () => presetNodes;
+
+  // Allow window.Razorpay Test Mode mock during ₹1 test checkout
+  let rzpOpenedOptions = null;
+  let rzpHandlers = {};
+  const createdScripts = [];
+  const docListeners = {};
+
+  const fakeDocument = {
+    documentElement: { lang: 'hi' },
+    head: { appendChild() {} },
+    body: { classList: makeClassList() },
+    title: '',
+    getElementById: (id) => elements.get(id) || null,
+    createElement: (tag) => {
+      if (tag === 'script') {
+        const sc = {
+          async: false,
+          src: '',
+          onload: null,
+          onerror: null
+        };
+        createdScripts.push(sc);
+        setTimeout(() => { if (typeof sc.onload === 'function') sc.onload(); }, 0);
+        return sc;
+      }
+      return makeNode('dyn_' + tag, tag);
+    },
+    addEventListener: (t, fn) => { (docListeners[t] ||= []).push(fn); }
+  };
+
+  let activeFsConfigDoc = null;
+  const fetchCalls = [];
+  const fakeFetch = async (url, opts) => {
+    fetchCalls.push({ url: String(url), opts });
+    if (String(url).includes('/payment_config/public')) {
+      if (!activeFsConfigDoc) return { ok: false, status: 404, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => activeFsConfigDoc };
+    }
+    if (String(url).endsWith('/createDonationOrder')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          donationId: 'web_don_1inr',
+          orderId: 'order_web_1inr',
+          receiptNumber: 'JBGS-WEB-1',
+          amountPaise: 100,
+          razorpayKeyId: 'rzp_test_WebUi001'
+        })
+      };
+    }
+    if (String(url).endsWith('/verifyDonationPayment')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          verified: true,
+          paymentStatus: 'VERIFIED_SUCCESS',
+          receiptNumber: 'JBGS-WEB-1'
+        })
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const winListeners = {};
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    URL,
+    Blob: class {},
+    window: null,
+    document: fakeDocument,
+    fetch: fakeFetch,
+    navigator: {
+      onLine: true,
+      clipboard: { writeText: async () => {} }
+    },
+    history: { pushState() {}, replaceState() {} },
+    addEventListener(type, fn) { (winListeners[type] ||= []).push(fn); },
+    location: { pathname: '/donate', search: '', href: 'https://gen-lang-client-0821187064.web.app/donate' },
+    encodeURIComponent,
+    decodeURIComponent
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  sandbox.Razorpay = function (opts) {
+    rzpOpenedOptions = opts;
+    return {
+      on(evtName, cb) { rzpHandlers[evtName] = cb; },
+      open() {}
+    };
+  };
+
+  vm.createContext(sandbox);
+  vm.runInContext(qrJsCode, sandbox);
+  vm.runInContext(appJsCode, sandbox);
+  for (const fn of docListeners.DOMContentLoaded || []) await fn();
+  await new Promise((r) => setTimeout(r, 20));
+
+  // 1. Web /donate initially renders Kotak 811 UPI ID & initial Kotak 811 QR image
+  assert.equal(elements.get('donateSection').classList.contains('hidden'), false);
+  assert.ok(elements.get('donUpiIdDisplay').textContent.includes('7016349563@kotakbank'));
+  assert.ok(elements.get('donUpiIdDisplay').textContent.includes('Lovkush Singh Baghel'));
+  assert.equal(elements.get('donUploadedQrImg').getAttribute('src'), '/assets/kotak-811-initial-qr.png');
+  assert.equal(elements.get('donUploadedQrWrap').classList.contains('hidden'), false);
+
+  // 2. Admin saves a new QR & UPI ID on backend -> window focus auto-syncs /donate immediately without manual reload
+  activeFsConfigDoc = {
+    fields: {
+      paymentsEnabled: { booleanValue: true },
+      upiVpa: { stringValue: 'seva@kotakbank' },
+      upiPayeeName: { stringValue: 'Jay Bhole Gau Trust' },
+      upiQrImageUrl: { stringValue: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client/o/payment_qr%2Fnew_qr.png?alt=media' },
+      razorpayEnabled: { booleanValue: false },
+      razorpayKeyId: { stringValue: '' },
+      updatedBy: { stringValue: 'admin_uid' }
+    }
+  };
+  for (const fn of winListeners.focus || []) await fn();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(elements.get('donUpiIdDisplay').textContent.includes('seva@kotakbank'));
+  assert.equal(
+    elements.get('donUploadedQrImg').getAttribute('src'),
+    'https://firebasestorage.googleapis.com/v0/b/gen-lang-client/o/payment_qr%2Fnew_qr.png?alt=media'
+  );
+
+  // 3. Default Razorpay disabled state before keys configured
+  elements.get('donModeRazorpayBtn').dispatchEvent({ type: 'click' });
+  assert.equal(elements.get('donSubmitBtn').disabled, true);
+  assert.ok(elements.get('donRazorpayNotice').textContent.includes('Disabled') || elements.get('donRazorpayNotice').textContent.includes('बंद'));
+
+  // 4. Test custom ₹1 input + Razorpay Test Mode enabled -> creates ₹1 order & unlocks receipt on verified callback
+  elements.get('donAmountInput').value = '1';
+  elements.get('donAmountInput').dispatchEvent({ type: 'input' });
+  assert.equal(presetNodes.some((n) => n.classList.contains('active')), false);
+
+  // Switch back to UPI briefly to verify ₹1 deep-link URI
+  elements.get('donModeUpiBtn').dispatchEvent({ type: 'click' });
+  assert.ok(elements.get('donUpiDeepLinkBtn').href.includes('am=1'));
+
+  // Enable Razorpay Test Mode via live config doc
+  activeFsConfigDoc = {
+    fields: {
+      paymentsEnabled: { booleanValue: true },
+      upiVpa: { stringValue: 'seva@kotakbank' },
+      upiPayeeName: { stringValue: 'Jay Bhole Gau Trust' },
+      upiQrImageUrl: { stringValue: '' },
+      razorpayEnabled: { booleanValue: true },
+      razorpayKeyId: { stringValue: 'rzp_test_WebUi001' },
+      updatedBy: { stringValue: 'admin_uid' }
+    }
+  };
+  elements.get('navDonateBtn').dispatchEvent({ type: 'click' });
+  await new Promise((r) => setTimeout(r, 20));
+  elements.get('donModeRazorpayBtn').dispatchEvent({ type: 'click' });
+  assert.equal(elements.get('donSubmitBtn').disabled, false);
+  assert.ok(elements.get('donRazorpayNotice').textContent.includes('[Test'));
+
+  // Submit ₹1 Razorpay form -> Confirm Modal opens -> Proceed -> Order + Verification -> Verified Receipt ₹1
+  elements.get('webDonationForm').dispatchEvent({ type: 'submit' });
+  assert.equal(elements.get('donConfirmModal').classList.contains('hidden'), false);
+  elements.get('donConfirmProceedBtn').dispatchEvent({ type: 'click' });
+  await new Promise((r) => setTimeout(r, 30));
+
+  assert.ok(
+    rzpOpenedOptions,
+    'Expected Razorpay checkout to open; err=' +
+      elements.get('donFormError').textContent +
+      ' calls=' +
+      JSON.stringify(fetchCalls.map((c) => c.url)) +
+      ' scripts=' +
+      createdScripts.length +
+      ' statusBox=' +
+      elements.get('donGatewayStatusBox').textContent
+  );
+  assert.equal(rzpOpenedOptions.amount, 100);
+  assert.equal(rzpOpenedOptions.key, 'rzp_test_WebUi001');
+  await rzpOpenedOptions.handler({
+    razorpay_order_id: 'order_web_1inr',
+    razorpay_payment_id: 'pay_web_1inr',
+    razorpay_signature: 'sig_web_1inr'
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(elements.get('donReceiptCard').classList.contains('hidden'), false);
+  assert.equal(elements.get('rcptValAmount').textContent, '₹1');
+});
+
+
+

@@ -11,7 +11,8 @@ const {
   verifyDonationPayment,
   razorpayWebhook,
   submitUpiOrManualDonation,
-  reconcileOrRefundDonation
+  reconcileOrRefundDonation,
+  checkDonationPaymentStatus
 } = require('./donations-payments.js');
 
 exports.testGeminiConnection = testGeminiConnection;
@@ -20,3 +21,4 @@ exports.verifyDonationPayment = verifyDonationPayment;
 exports.razorpayWebhook = razorpayWebhook;
 exports.submitUpiOrManualDonation = submitUpiOrManualDonation;
 exports.reconcileOrRefundDonation = reconcileOrRefundDonation;
+exports.checkDonationPaymentStatus = checkDonationPaymentStatus;

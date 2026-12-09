@@ -534,8 +534,8 @@
       donAmountHeading: '1. दान राशि चुनें (₹)',
       donAmountLabel: 'कस्टम दान राशि (₹) *',
       donAnonymousLabel: 'गुप्त दान करें (रसीद पर नाम गोपनीय रहेगा)',
-      donNameLabel: 'दानदाता का नाम *',
-      donPhoneLabel: 'मोबाइल नंबर',
+      donNameLabel: 'दानदाता का नाम (वैकल्पिक)',
+      donPhoneLabel: 'मोबाइल नंबर (वैकल्पिक)',
       donEmailLabel: 'ईमेल पता (वैकल्पिक)',
       donCityLabel: 'शहर / गाँव',
       donPurposeLabel: 'दान का उद्देश्य',
@@ -556,12 +556,21 @@
       donBankBranchLbl: 'बैंक शाखा',
       donCopyAcc: 'खाता सं. कॉपी',
       donCopyIfsc: 'IFSC कॉपी',
-      donUpiNoticeConfigured: 'महत्वपूर्ण: Static UPI QR से भुगतान स्वतः सत्यापित नहीं होता। भुगतान के बाद नीचे UTR संख्या दर्ज करें; Admin सत्यापन के बाद ही रसीद स्वीकृत होगी।',
+      donUpiNoticeConfigured: 'भुगतान सुरक्षा: Static UPI QR भुगतान Gateway/Webhook से स्वतः सत्यापित नहीं होते। भुगतान के बाद नीचे वास्तविक UTR संख्या दर्ज करें — Admin Bank/UPI Statement से मिलान के बाद ही भुगतान Verified होगा और रसीद बनेगी।',
       donUpiNoticeMissing: 'गौशाला द्वारा आधिकारिक UPI ID या QR कोड अभी सर्वर पर सेट नहीं किया गया है। कृपया गौशाला प्रबंधन से संपर्क करें।',
       donUtrLabel: 'UPI / बैंक UTR संदर्भ संख्या *',
       donRazorpayNotice: 'ऑनलाइन गेटवे भुगतान केवल सर्वर-सत्यापित ऑर्डर व Razorpay HMAC/Webhook से ही पूर्ण माना जाता है।',
+      donCheckStatusBtn: 'सर्वर से स्थिति जाँचें',
+      donCancelOrderBtn: 'भुगतान रद्द करें',
+      donDynamicQrCaption: 'इस ऑर्डर के लिए डायनामिक Razorpay QR तैयार है — स्कैन कर भुगतान करें।',
+      donConfirmKicker: 'भुगतान पुष्टि',
+      donConfirmTitle: 'भुगतान से पहले विवरण की पुष्टि करें',
+      donConfirmNote: 'सर्वर सत्यापन (Webhook / HMAC + API जाँच) के बाद ही आधिकारिक रसीद जारी होगी। रद्द या असफल भुगतान पर रसीद नहीं बनेगी।',
+      donConfirmBackBtn: 'वापस जाएं / बदलें',
+      donConfirmProceedBtn: 'पुष्टि करें व भुगतान करें',
+      donCancelledMsg: 'दाता द्वारा भुगतान रद्द किया गया (CANCELLED)।',
       donSubmitText: 'दान विवरण सुरक्षित दर्ज करें',
-      donSubmitRazorpayText: 'सुरक्षित ऑनलाइन भुगतान ऑर्डर बनाएँ',
+      donSubmitRazorpayText: 'समीक्षा करें व Razorpay से भुगतान करें',
       donPendingTitle: 'दान दर्ज — सत्यापन प्रतीक्षारत',
       donPendingBody: 'आपका दान अनुरोध PENDING_VERIFICATION स्थिति में दर्ज हुआ है। भुगतान सत्यापन पूर्ण (VERIFIED_SUCCESS) होने के बाद ही PDF रसीद और WhatsApp शेयर सक्रिय होगा।',
       donPendingRcptLbl: 'संदर्भ / रसीद संख्या',
@@ -708,8 +717,8 @@
       donAmountHeading: '1. Select Donation Amount (₹)',
       donAmountLabel: 'Custom Amount (₹) *',
       donAnonymousLabel: 'Donate Anonymously (Hide donor name on receipt)',
-      donNameLabel: 'Donor Name *',
-      donPhoneLabel: 'Mobile Number',
+      donNameLabel: 'Donor Name (Optional)',
+      donPhoneLabel: 'Mobile Number (Optional)',
       donEmailLabel: 'Email Address (Optional)',
       donCityLabel: 'City / Village',
       donPurposeLabel: 'Donation Purpose',
@@ -730,12 +739,21 @@
       donBankBranchLbl: 'Branch',
       donCopyAcc: 'Copy A/C',
       donCopyIfsc: 'Copy IFSC',
-      donUpiNoticeConfigured: 'Important: Static UPI QR is NOT auto-verified. Enter your UTR below after paying; receipt unlocks only after Admin verification.',
+      donUpiNoticeConfigured: 'Payment Security: Static UPI QR payments cannot auto-verify via Gateway/Webhook. Enter your real UTR below after paying — Admin verifies against Bank/UPI Statement before unlocking receipt.',
       donUpiNoticeMissing: 'Official Goshala UPI ID or QR Code is not configured yet. Please contact the Goshala team.',
       donUtrLabel: 'UPI / Bank UTR Reference *',
       donRazorpayNotice: 'Gateway payments are verified strictly via server-side order creation and Razorpay HMAC / webhook verification.',
+      donCheckStatusBtn: 'Check Server Status',
+      donCancelOrderBtn: 'Cancel Payment',
+      donDynamicQrCaption: 'Dynamic Razorpay QR generated for this order — scan to pay.',
+      donConfirmKicker: 'Confirm Donation',
+      donConfirmTitle: 'Confirm Details Before Payment',
+      donConfirmNote: 'Receipts unlock strictly after server verification (Webhook / HMAC + API check). Cancelled or failed attempts never unlock a receipt.',
+      donConfirmBackBtn: 'Back / Edit',
+      donConfirmProceedBtn: 'Confirm & Proceed',
+      donCancelledMsg: 'Payment cancelled by donor (CANCELLED).',
       donSubmitText: 'Submit Donation Record',
-      donSubmitRazorpayText: 'Create Secure Payment Order',
+      donSubmitRazorpayText: 'Review & Pay with Razorpay',
       donPendingTitle: 'Recorded — Verification Pending',
       donPendingBody: 'Your donation record is saved as PENDING_VERIFICATION. Digital PDF receipt and WhatsApp sharing unlock only after VERIFIED_SUCCESS.',
       donPendingRcptLbl: 'Reference / Receipt No.',
@@ -1228,6 +1246,7 @@
   }
 
   var DONATION_PRESET_AMOUNTS = [51, 101, 251, 501, 1100, 2100];
+  var DONATION_UI_PRESET_AMOUNTS = [51, 101, 251, 501, 1001, 1100, 2100];
   var DEFAULT_FUNCTIONS_BASE_URL = 'https://us-central1-' + FIREBASE_PROJECT_ID + '.cloudfunctions.net';
 
   function buildWebUpiUri(upiVpa, payeeName, amountInr, purpose, transactionRef) {
@@ -1249,9 +1268,11 @@
     return uri;
   }
 
-  function validateWebDonationForm(input, lang) {
+  function validateWebDonationForm(input, lang, options) {
     var isEn = lang === 'en';
     var data = input || {};
+    var opts = options || {};
+    var requireDonorName = opts.requireDonorName !== false;
     var amt = Number(data.amountInr || 0);
     if (!isFinite(amt) || amt < 1 || amt > 10000000) {
       return isEn
@@ -1260,10 +1281,15 @@
     }
     var anonymous = Boolean(data.anonymous);
     var name = String(data.donorName || '').trim();
-    if (!anonymous && name.length < 2) {
+    if (!anonymous && requireDonorName && name.length < 2) {
       return isEn
         ? 'Please enter donor name or select Anonymous Donation.'
         : 'कृपया दानदाता का नाम दर्ज करें या गुप्त दान चुनें।';
+    }
+    if (!anonymous && !requireDonorName && name.length > 0 && name.length < 2) {
+      return isEn
+        ? 'Enter at least 2 characters for donor name or leave blank.'
+        : 'कृपया कम से कम 2 अक्षरों का नाम दर्ज करें या रिक्त छोड़ें।';
     }
     var phoneDigits = String(data.donorPhone || '').replace(/\D/g, '');
     if (String(data.donorPhone || '').trim() && (phoneDigits.length < 10 || phoneDigits.length > 15)) {
@@ -1329,30 +1355,50 @@
     return 'https://wa.me/?text=' + encodeURIComponent(lines.join('\n'));
   }
 
+  var DEFAULT_INITIAL_UPI_VPA = '7016349563@kotakbank';
+  var DEFAULT_INITIAL_PAYEE_NAME = 'Lovkush Singh Baghel';
+  var DEFAULT_INITIAL_BANK_NAME = 'Kotak Mahindra Bank (Kotak 811)';
+  var DEFAULT_INITIAL_QR_ASSET = '/assets/kotak-811-initial-qr.png';
+
+  function defaultInitialWebPaymentConfig() {
+    return {
+      paymentsEnabled: true,
+      upiVpa: DEFAULT_INITIAL_UPI_VPA,
+      upiPayeeName: DEFAULT_INITIAL_PAYEE_NAME,
+      upiQrImageUrl: '',
+      upiQrStoragePath: '',
+      bankAccountHolderName: DEFAULT_INITIAL_PAYEE_NAME,
+      bankName: DEFAULT_INITIAL_BANK_NAME,
+      bankAccountNumber: '',
+      bankIfscCode: '',
+      bankBranch: '',
+      razorpayEnabled: false,
+      razorpayKeyId: '',
+      functionsBaseUrl: DEFAULT_FUNCTIONS_BASE_URL
+    };
+  }
+
+  function isInitialKotakWebDefault(cfg) {
+    if (!cfg || cfg.paymentsEnabled === false) return false;
+    var hasUploadedQr = Boolean(cfg.upiQrImageUrl && /^https:\/\//i.test(cfg.upiQrImageUrl));
+    return !hasUploadedQr && String(cfg.upiVpa || '').trim().toLowerCase() === DEFAULT_INITIAL_UPI_VPA;
+  }
+
   function parsePublicPaymentConfigDoc(docJson) {
     if (!docJson || !docJson.fields) {
-      return {
-        paymentsEnabled: true,
-        upiVpa: '',
-        upiPayeeName: 'Jay Bhole Gosala Samiti',
-        upiQrImageUrl: '',
-        bankAccountHolderName: '',
-        bankName: '',
-        bankAccountNumber: '',
-        bankIfscCode: '',
-        bankBranch: '',
-        razorpayEnabled: false,
-        razorpayKeyId: '',
-        functionsBaseUrl: DEFAULT_FUNCTIONS_BASE_URL
-      };
+      return defaultInitialWebPaymentConfig();
     }
     var f = docJson.fields;
     var rawEnabled = readFirestoreValue(f.paymentsEnabled);
     var paymentsEnabled = rawEnabled === undefined || rawEnabled === null ? true : rawEnabled === true;
     var upiVpa = String(readFirestoreValue(f.upiVpa) || '').trim();
-    var upiPayeeName = String(readFirestoreValue(f.upiPayeeName) || 'Jay Bhole Gosala Samiti').trim();
+    var upiPayeeName = String(readFirestoreValue(f.upiPayeeName) || DEFAULT_INITIAL_PAYEE_NAME).trim();
     var rawQrUrl = String(readFirestoreValue(f.upiQrImageUrl) || '').trim();
     var rawQrStoragePath = String(readFirestoreValue(f.upiQrStoragePath) || '').trim();
+    var updatedBy = String(readFirestoreValue(f.updatedBy) || '').trim();
+    if (paymentsEnabled && !upiVpa && !rawQrUrl && !rawQrStoragePath && !updatedBy) {
+      return defaultInitialWebPaymentConfig();
+    }
     var upiQrImageUrl = /^https:\/\//i.test(rawQrUrl)
       ? rawQrUrl
       : (/^payment_qr\//i.test(rawQrStoragePath) ? buildFirebaseStorageMediaUrl(rawQrStoragePath) : '');
@@ -1563,6 +1609,74 @@
     }
   }
 
+  async function checkWebDonationStatus(donationId, functionsBaseUrl, fetchImpl, options) {
+    var fetcher = fetchImpl || (typeof fetch === 'function' ? fetch : null);
+    if (!fetcher) return { ok: false, status: 0, code: 'FETCH_UNAVAILABLE', message: 'Network unavailable' };
+    var cleanBase = String(functionsBaseUrl || DEFAULT_FUNCTIONS_BASE_URL).trim().replace(/\/+$/, '');
+    var endpoint = cleanBase + '/checkDonationPaymentStatus';
+    var opts = options || {};
+    var lang = opts.lang === 'en' ? 'en' : 'hi';
+    var getAcToken = typeof opts.refreshAppCheckToken === 'function'
+      ? function (force) {
+          return force ? opts.refreshAppCheckToken() : (typeof opts.appCheckToken === 'string' ? Promise.resolve(opts.appCheckToken) : getWebAppCheckToken(false));
+        }
+      : function (force) {
+          return !force && typeof opts.appCheckToken === 'string' ? Promise.resolve(opts.appCheckToken) : getWebAppCheckToken(force);
+        };
+    var getAuthToken = typeof opts.getIdToken === 'function'
+      ? opts.getIdToken
+      : function (force) {
+          return !force && typeof opts.idToken === 'string' ? Promise.resolve(opts.idToken) : getWebAuthIdToken(force);
+        };
+
+    try {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        var acToken = await getAcToken(attempt > 0);
+        var idToken = await getAuthToken(attempt > 0);
+        var headers = buildFirestoreRequestHeaders({ 'Content-Type': 'application/json' }, acToken);
+        if (idToken) headers.Authorization = 'Bearer ' + idToken;
+
+        var res = await fetcher(endpoint, {
+          method: 'POST',
+          headers: headers,
+          body: JSON.stringify({ donationId: String(donationId || '').trim() }),
+          cache: 'no-store'
+        });
+        var data = {};
+        try {
+          data = await res.json();
+        } catch (_) {
+          data = {};
+        }
+
+        if (res.status === 401 && attempt === 0) {
+          continue;
+        }
+
+        var localizedMsg = lang === 'en'
+          ? String(data.messageEn || data.message || data.messageHi || '')
+          : String(data.messageHi || data.message || data.messageEn || '');
+
+        var verified = Boolean(res.ok && (data.verified === true || data.paymentStatus === 'VERIFIED_SUCCESS'));
+        return {
+          ok: verified,
+          status: res.status,
+          code: String(data.code || data.error || ''),
+          message: localizedMsg,
+          data: data
+        };
+      }
+      return { ok: false, status: 401, code: 'AUTH_REQUIRED', message: 'Authentication required' };
+    } catch (err) {
+      return {
+        ok: false,
+        status: 0,
+        code: 'NETWORK_ERROR',
+        message: err && err.message ? String(err.message) : 'Network failure'
+      };
+    }
+  }
+
   function buildRazorpayCheckoutOptions(params) {
     var p = params || {};
     var orderData = p.orderData || {};
@@ -1595,6 +1709,7 @@
     PUBLIC_HOSTING_ORIGIN: PUBLIC_HOSTING_ORIGIN,
     WEB_APP_CHECK_CONFIG: WEB_APP_CHECK_CONFIG,
     DONATION_PRESET_AMOUNTS: DONATION_PRESET_AMOUNTS,
+    DONATION_UI_PRESET_AMOUNTS: DONATION_UI_PRESET_AMOUNTS,
     isLocalhostHostname: isLocalhostHostname,
     isValidJwtLikeToken: isValidJwtLikeToken,
     resolveWebRecaptchaSiteKey: resolveWebRecaptchaSiteKey,
@@ -1624,6 +1739,8 @@
     isWebDonationReceiptUnlocked: isWebDonationReceiptUnlocked,
     formatWebDonationDonorName: formatWebDonationDonorName,
     buildDonationReceiptWhatsAppUrl: buildDonationReceiptWhatsAppUrl,
+    defaultInitialWebPaymentConfig: defaultInitialWebPaymentConfig,
+    isInitialKotakWebDefault: isInitialKotakWebDefault,
     parsePublicPaymentConfigDoc: parsePublicPaymentConfigDoc,
     hasWebOfficialUpiOrQr: hasWebOfficialUpiOrQr,
     hasWebAnyBankInfo: hasWebAnyBankInfo,
@@ -1631,6 +1748,7 @@
     fetchPublicPaymentConfigFromFirestore: fetchPublicPaymentConfigFromFirestore,
     submitWebDonationToServer: submitWebDonationToServer,
     verifyWebRazorpayPayment: verifyWebRazorpayPayment,
+    checkWebDonationStatus: checkWebDonationStatus,
     buildRazorpayCheckoutOptions: buildRazorpayCheckoutOptions
   };
 
@@ -1655,6 +1773,9 @@
     donateMode: 'UPI',
     donateSubmitting: false,
     donateClientNonce: 'JBGS' + Date.now().toString(36).toUpperCase().slice(-8),
+    donateActiveOrder: null,
+    donateActivePayload: null,
+    donatePendingConfirmPayload: null,
     donateReceipt: null,
     donatePending: null
   };
@@ -1972,6 +2093,13 @@
     setText('donPendingTitle', dict.donPendingTitle);
     setText('donPendingBody', dict.donPendingBody);
     setText('donPendingRcptLbl', dict.donPendingRcptLbl);
+    setText('donCheckStatusBtn', dict.donCheckStatusBtn);
+    setText('donCancelOrderBtn', dict.donCancelOrderBtn);
+    setText('donConfirmKicker', dict.donConfirmKicker);
+    setText('donConfirmTitle', dict.donConfirmTitle);
+    setText('donConfirmNote', dict.donConfirmNote);
+    setText('donConfirmBackBtn', dict.donConfirmBackBtn);
+    setText('donConfirmProceedBtn', dict.donConfirmProceedBtn);
     setText('rcptGoshalaTitle', dict.rcptGoshalaTitle);
     setText('rcptSubTitle', dict.rcptSubTitle);
     setText('rcptLblNo', dict.rcptLblNo);
@@ -2004,6 +2132,14 @@
     var paymentsOn = cfg.paymentsEnabled !== false;
     var razorpayReady = isWebRazorpayConfigured(cfg);
     var amt = Number((el('donAmountInput') && el('donAmountInput').value) || 0);
+    var presetGridEl = el('donPresetGrid');
+    if (presetGridEl && presetGridEl.querySelectorAll) {
+      var presetBtns = presetGridEl.querySelectorAll('[data-amount]');
+      for (var pi = 0; pi < presetBtns.length; pi++) {
+        var pVal = Number(presetBtns[pi].getAttribute('data-amount') || 0);
+        presetBtns[pi].classList.toggle('active', amt > 0 && pVal === amt);
+      }
+    }
     var purpose = (el('donPurposeSelect') && el('donPurposeSelect').value) || 'GAU_SEVA';
     var hasVpa = Boolean(cfg.upiVpa && cfg.upiVpa.indexOf('@') !== -1);
     var hasUploadedQr = Boolean(cfg.upiQrImageUrl && /^https:\/\//i.test(cfg.upiQrImageUrl));
@@ -2040,6 +2176,21 @@
         setText('donRazorpayNotice', dict.donRazorpayNotice + modeTag);
         setText('donSubmitText', dict.donSubmitRazorpayText);
       }
+
+      var activeOrd = state.donateActiveOrder;
+      if (el('donDynamicQrWrap') && el('donDynamicQrImg')) {
+        var showDynQr = Boolean(activeOrd && activeOrd.dynamicQrEnabled && isSafeHttpOrDataImageUrl(activeOrd.qrImageUrl));
+        el('donDynamicQrWrap').classList.toggle('hidden', !showDynQr);
+        if (showDynQr) {
+          if (el('donDynamicQrImg').getAttribute('src') !== activeOrd.qrImageUrl) {
+            el('donDynamicQrImg').setAttribute('src', activeOrd.qrImageUrl);
+          }
+          setText('donDynamicQrCaption', dict.donDynamicQrCaption + (activeOrd.qrId ? ' (' + activeOrd.qrId + ')' : ''));
+        }
+      }
+      if (el('donGatewayActionRow')) {
+        el('donGatewayActionRow').classList.toggle('hidden', !(activeOrd && activeOrd.orderId && activeOrd.donationId));
+      }
     } else if (!hasUpiOrQr) {
       setText('donSubmitText', state.lang === 'en' ? 'Official UPI / QR Not Configured Yet' : 'आधिकारिक UPI / QR अभी सेट नहीं है');
     } else {
@@ -2071,22 +2222,24 @@
           root.JBGSQrCode.renderToCanvas(qCanvas, qrDisplayUri, { size: 160, quietZone: 3, darkColor: '#124B32', lightColor: '#FFFFFF' });
         } catch (_) {}
       }
+      var isKotakInitial = isInitialKotakWebDefault(cfg);
+      var qrDisplayUrl = hasUploadedQr ? cfg.upiQrImageUrl : (isKotakInitial ? DEFAULT_INITIAL_QR_ASSET : '');
       if (el('donUploadedQrWrap') && el('donUploadedQrImg')) {
         var qrImgEl = el('donUploadedQrImg');
-        el('donUploadedQrWrap').classList.toggle('hidden', !hasUploadedQr);
-        if (hasUploadedQr) {
+        el('donUploadedQrWrap').classList.toggle('hidden', !qrDisplayUrl);
+        if (qrDisplayUrl) {
           qrImgEl.onerror = function () {
             uploadedQrFailed = true;
             el('donUploadedQrWrap').classList.add('hidden');
             if (el('donCanvasQrWrap')) el('donCanvasQrWrap').classList.toggle('hidden', !qrDisplayUri);
           };
-          if (qrImgEl.getAttribute('src') !== cfg.upiQrImageUrl) {
-            qrImgEl.setAttribute('src', cfg.upiQrImageUrl);
+          if (qrImgEl.getAttribute('src') !== qrDisplayUrl) {
+            qrImgEl.setAttribute('src', qrDisplayUrl);
           }
         }
       }
       if (el('donCanvasQrWrap')) {
-        el('donCanvasQrWrap').classList.toggle('hidden', (hasUploadedQr && !uploadedQrFailed) || !qrDisplayUri);
+        el('donCanvasQrWrap').classList.toggle('hidden', (Boolean(qrDisplayUrl) && !uploadedQrFailed) || !qrDisplayUri);
       }
     }
 
@@ -2603,16 +2756,21 @@
         var cfg = state.paymentConfig || {};
         var link = document.createElement('a');
         link.download = 'JayBholeGoshala_UPI_QR.png';
-        if (cfg.upiQrImageUrl && /^https:\/\//i.test(cfg.upiQrImageUrl)) {
+        var qrFetchUrl = (cfg.upiQrImageUrl && /^https:\/\//i.test(cfg.upiQrImageUrl))
+          ? cfg.upiQrImageUrl
+          : (isInitialKotakWebDefault(cfg) ? DEFAULT_INITIAL_QR_ASSET : '');
+        if (qrFetchUrl) {
           try {
-            var res = await fetch(cfg.upiQrImageUrl);
+            var res = await fetch(qrFetchUrl);
             var blob = await res.blob();
             link.href = URL.createObjectURL(blob);
             link.click();
             return;
           } catch (_) {
-            window.open(cfg.upiQrImageUrl, '_blank', 'noopener');
-            return;
+            if (/^https:\/\//i.test(qrFetchUrl)) {
+              window.open(qrFetchUrl, '_blank', 'noopener');
+              return;
+            }
           }
         }
         var qCanvas = el('donUpiQrCanvas');
@@ -2661,8 +2819,242 @@
         }
       });
     }
+    function renderDonateConfirmSummary(payload) {
+      var box = el('donConfirmSummary');
+      if (!box) return;
+      while (box.firstChild) box.removeChild(box.firstChild);
+      var isEn = state.lang === 'en';
+      var rows = [
+        (isEn ? 'Amount: ' : 'राशि: ') + '₹' + Math.round(Number(payload.amountInr || 0)),
+        (isEn ? 'Donor: ' : 'दानदाता: ') + (payload.anonymous ? (isEn ? 'Anonymous Donor' : 'गुप्त दाता') : payload.donorName),
+        (isEn ? 'Purpose: ' : 'उद्देश्य: ') + payload.purpose,
+        (isEn ? 'Payment Mode: ' : 'भुगतान माध्यम: ') + payload.paymentMode
+      ];
+      if (payload.donorPhone) rows.push((isEn ? 'Mobile: ' : 'मोबाइल: ') + payload.donorPhone);
+      for (var i = 0; i < rows.length; i++) {
+        var p = document.createElement('p');
+        p.textContent = rows[i];
+        box.appendChild(p);
+      }
+    }
+
+    async function executeConfirmedDonation(payload) {
+      if (state.donateSubmitting || !payload) return;
+      var dict = I18N[state.lang] || I18N.hi;
+      var cfg = state.paymentConfig || {};
+      state.donateSubmitting = true;
+      try {
+        var res = await submitWebDonationToServer(payload.paymentMode, payload, cfg.functionsBaseUrl, null, { lang: state.lang });
+        if (!res.ok) {
+          var msg = res.code === 'MERCHANT_NOT_CONFIGURED'
+            ? (state.lang === 'en'
+                ? 'Razorpay merchant keys are not configured on server yet. Please donate via UPI or the Android app.'
+                : 'गौशाला Razorpay मर्चेंट कुंजी अभी सर्वर पर कॉन्फ़िगर नहीं है। कृपया UPI या ऐप से दान करें।')
+            : (res.message || dict.errGeneralBody);
+          setText('donFormError', msg);
+          if (el('donFormError')) el('donFormError').classList.remove('hidden');
+          return;
+        }
+        if (payload.paymentMode === 'RAZORPAY' && res.data && res.data.orderId) {
+          state.donateActiveOrder = res.data;
+          state.donateActivePayload = payload;
+          if (el('donGatewayStatusBox')) {
+            setText('donGatewayStatusBox', 'Order ID: ' + res.data.orderId + ' (' + (res.data.receiptNumber || '') + ')');
+            el('donGatewayStatusBox').classList.remove('hidden');
+          }
+          state.donatePending = {
+            donationId: res.data.donationId,
+            receiptNumber: res.data.receiptNumber,
+            paymentStatus: 'PENDING_VERIFICATION'
+          };
+          renderUI();
+          var sdkLoaded = await loadExternalScript('https://checkout.razorpay.com/v1/checkout.js');
+          if (sdkLoaded && typeof window.Razorpay === 'function') {
+            var rzpOptions = buildRazorpayCheckoutOptions({
+              orderData: res.data,
+              donor: payload,
+              purpose: payload.purpose,
+              onSuccess: async function (rzpResp) {
+                var vRes = await verifyWebRazorpayPayment(
+                  {
+                    donationId: res.data.donationId,
+                    orderId: rzpResp.razorpay_order_id || res.data.orderId,
+                    paymentId: rzpResp.razorpay_payment_id || '',
+                    signature: rzpResp.razorpay_signature || ''
+                  },
+                  cfg.functionsBaseUrl,
+                  null,
+                  { lang: state.lang }
+                );
+                if (vRes.ok && vRes.data && vRes.data.paymentStatus === 'VERIFIED_SUCCESS') {
+                  state.donateActiveOrder = null;
+                  state.donatePending = null;
+                  state.donateReceipt = {
+                    id: res.data.donationId,
+                    receiptNumber: vRes.data.receiptNumber || res.data.receiptNumber,
+                    dateStr: new Date().toISOString().slice(0, 10),
+                    donorName: payload.donorName,
+                    anonymous: payload.anonymous,
+                    amountInr: payload.amountInr,
+                    purpose: payload.purpose,
+                    paymentId: rzpResp.razorpay_payment_id || '',
+                    orderId: rzpResp.razorpay_order_id || res.data.orderId,
+                    paymentStatus: 'VERIFIED_SUCCESS'
+                  };
+                  renderUI();
+                } else {
+                  setText('donFormError', vRes.message || dict.errGeneralBody);
+                  if (el('donFormError')) el('donFormError').classList.remove('hidden');
+                }
+              },
+              onDismiss: function () {
+                renderUI();
+              }
+            });
+            var rzp = new window.Razorpay(rzpOptions);
+            rzp.on('payment.failed', async function (failEvt) {
+              var errObj = (failEvt && failEvt.error) || {};
+              var reason = [errObj.code || 'PAYMENT_FAILED', errObj.description || errObj.reason || 'Payment failed'].join(': ');
+              await verifyWebRazorpayPayment(
+                {
+                  donationId: res.data.donationId,
+                  orderId: res.data.orderId,
+                  paymentFailed: true,
+                  failureReason: reason
+                },
+                cfg.functionsBaseUrl,
+                null,
+                { lang: state.lang }
+              );
+              state.donateActiveOrder = null;
+              state.donatePending = null;
+              setText('donFormError', reason);
+              if (el('donFormError')) el('donFormError').classList.remove('hidden');
+              renderUI();
+            });
+            rzp.open();
+          } else if (!res.data.dynamicQrEnabled) {
+            if (res.data.checkoutUrl && /^https:\/\//i.test(res.data.checkoutUrl)) {
+              setText(
+                'donFormError',
+                state.lang === 'en'
+                  ? 'Order created (' + res.data.orderId + '). Checkout popup was blocked; check status below after payment.'
+                  : 'ऑर्डर बन गया (' + res.data.orderId + ')। चेकआउट विंडो लोड नहीं हो सकी; भुगतान के बाद नीचे स्थिति जाँचें।'
+              );
+            } else {
+              setText(
+                'donFormError',
+                state.lang === 'en'
+                  ? 'Razorpay checkout script could not load right now. Please check connection or retry.'
+                  : 'Razorpay चेकआउट स्क्रिप्ट अभी लोड नहीं हो सकी। कृपया नेटवर्क जाँचकर पुनः प्रयास करें।'
+              );
+            }
+            if (el('donFormError')) el('donFormError').classList.remove('hidden');
+          }
+        } else {
+          state.donateActiveOrder = null;
+          state.donatePending = {
+            donationId: (res.data && res.data.donationId) || '',
+            receiptNumber: (res.data && res.data.receiptNumber) || '',
+            paymentStatus: 'PENDING_VERIFICATION'
+          };
+          state.donateClientNonce = 'JBGS' + Date.now().toString(36).toUpperCase().slice(-8);
+          if (el('donUtrInput')) el('donUtrInput').value = '';
+        }
+        renderUI();
+      } finally {
+        state.donateSubmitting = false;
+      }
+    }
+
+    if (el('donConfirmBackBtn')) {
+      el('donConfirmBackBtn').addEventListener('click', function () {
+        state.donatePendingConfirmPayload = null;
+        if (el('donConfirmModal')) el('donConfirmModal').classList.add('hidden');
+      });
+    }
+    if (el('donConfirmProceedBtn')) {
+      el('donConfirmProceedBtn').addEventListener('click', async function () {
+        var pendingPayload = state.donatePendingConfirmPayload;
+        state.donatePendingConfirmPayload = null;
+        if (el('donConfirmModal')) el('donConfirmModal').classList.add('hidden');
+        await executeConfirmedDonation(pendingPayload);
+      });
+    }
+    if (el('donCheckStatusBtn')) {
+      el('donCheckStatusBtn').addEventListener('click', async function () {
+        var ord = state.donateActiveOrder;
+        if (!ord || !ord.donationId || state.donateSubmitting) return;
+        state.donateSubmitting = true;
+        try {
+          var cfg = state.paymentConfig || {};
+          var stRes = await checkWebDonationStatus(ord.donationId, cfg.functionsBaseUrl, null, { lang: state.lang });
+          if (stRes.ok && stRes.data && stRes.data.paymentStatus === 'VERIFIED_SUCCESS') {
+            var p = state.donateActivePayload || {};
+            state.donateActiveOrder = null;
+            state.donatePending = null;
+            state.donateReceipt = {
+              id: ord.donationId,
+              receiptNumber: stRes.data.receiptNumber || ord.receiptNumber,
+              dateStr: new Date().toISOString().slice(0, 10),
+              donorName: p.donorName || '',
+              anonymous: Boolean(p.anonymous),
+              amountInr: p.amountInr || 0,
+              purpose: p.purpose || 'GAU_SEVA',
+              paymentId: stRes.data.paymentId || '',
+              orderId: stRes.data.orderId || ord.orderId,
+              paymentStatus: 'VERIFIED_SUCCESS'
+            };
+            renderUI();
+          } else {
+            if (state.donatePending && stRes.data && stRes.data.paymentStatus) {
+              state.donatePending.paymentStatus = stRes.data.paymentStatus;
+            }
+            setText('donFormError', stRes.message || (I18N[state.lang] || I18N.hi).donPendingBody);
+            if (el('donFormError')) el('donFormError').classList.remove('hidden');
+            renderUI();
+          }
+        } finally {
+          state.donateSubmitting = false;
+        }
+      });
+    }
+    if (el('donCancelOrderBtn')) {
+      el('donCancelOrderBtn').addEventListener('click', async function () {
+        var ord = state.donateActiveOrder;
+        if (!ord || !ord.donationId || state.donateSubmitting) return;
+        var dict = I18N[state.lang] || I18N.hi;
+        state.donateSubmitting = true;
+        try {
+          var cfg = state.paymentConfig || {};
+          await verifyWebRazorpayPayment(
+            {
+              donationId: ord.donationId,
+              orderId: ord.orderId,
+              paymentCancelled: true,
+              failureReason: dict.donCancelledMsg
+            },
+            cfg.functionsBaseUrl,
+            null,
+            { lang: state.lang }
+          );
+          state.donateActiveOrder = null;
+          state.donatePending = {
+            donationId: ord.donationId,
+            receiptNumber: ord.receiptNumber,
+            paymentStatus: 'CANCELLED'
+          };
+          setText('donFormError', dict.donCancelledMsg);
+          if (el('donFormError')) el('donFormError').classList.remove('hidden');
+          renderUI();
+        } finally {
+          state.donateSubmitting = false;
+        }
+      });
+    }
+
     if (el('webDonationForm')) {
-      el('webDonationForm').addEventListener('submit', async function (evt) {
+      el('webDonationForm').addEventListener('submit', function (evt) {
         evt.preventDefault();
         if (state.donateSubmitting) return;
         var dict = I18N[state.lang] || I18N.hi;
@@ -2677,19 +3069,34 @@
           el('donFormError').classList.remove('hidden');
           return;
         }
+        var isAnon = Boolean(el('donAnonymousCheckbox') && el('donAnonymousCheckbox').checked);
+        var rawDonorName = (el('donNameInput') && el('donNameInput').value) || '';
         var payload = {
           amountInr: Number((el('donAmountInput') && el('donAmountInput').value) || 0),
-          anonymous: Boolean(el('donAnonymousCheckbox') && el('donAnonymousCheckbox').checked),
-          donorName: (el('donNameInput') && el('donNameInput').value) || '',
+          anonymous: isAnon,
+          donorName: isAnon ? 'गुप्त दाता / Anonymous Donor' : (rawDonorName.trim() || (state.lang === 'en' ? 'Donor' : 'गौसेवक')),
           donorPhone: (el('donPhoneInput') && el('donPhoneInput').value) || '',
           donorEmail: (el('donEmailInput') && el('donEmailInput').value) || '',
           donorCity: (el('donCityInput') && el('donCityInput').value) || '',
           purpose: (el('donPurposeSelect') && el('donPurposeSelect').value) || 'GAU_SEVA',
           paymentMode: state.donateMode,
           paymentProviderRef: (el('donUtrInput') && el('donUtrInput').value) || '',
+          requestDynamicQr: state.donateMode === 'RAZORPAY',
           idempotencyKey: 'web_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8)
         };
-        var valErr = validateWebDonationForm(payload, state.lang);
+        var valErr = validateWebDonationForm(
+          {
+            amountInr: payload.amountInr,
+            anonymous: isAnon,
+            donorName: rawDonorName,
+            donorPhone: payload.donorPhone,
+            donorEmail: payload.donorEmail,
+            paymentMode: payload.paymentMode,
+            paymentProviderRef: payload.paymentProviderRef
+          },
+          state.lang,
+          { requireDonorName: false }
+        );
         if (valErr) {
           setText('donFormError', valErr);
           el('donFormError').classList.remove('hidden');
@@ -2706,106 +3113,12 @@
           return;
         }
         el('donFormError').classList.add('hidden');
-        state.donateSubmitting = true;
-        try {
-          var res = await submitWebDonationToServer(state.donateMode, payload, cfg.functionsBaseUrl, null, { lang: state.lang });
-          if (!res.ok) {
-            var msg = res.code === 'MERCHANT_NOT_CONFIGURED'
-              ? (state.lang === 'en'
-                  ? 'Razorpay merchant keys are not configured on server yet. Please donate via UPI or the Android app.'
-                  : 'गौशाला Razorpay मर्चेंट कुंजी अभी सर्वर पर कॉन्फ़िगर नहीं है। कृपया UPI या ऐप से दान करें।')
-              : (res.message || dict.errGeneralBody);
-            setText('donFormError', msg);
-            el('donFormError').classList.remove('hidden');
-            return;
-          }
-          if (state.donateMode === 'RAZORPAY' && res.data && res.data.orderId) {
-            if (el('donGatewayStatusBox')) {
-              setText('donGatewayStatusBox', 'Order ID: ' + res.data.orderId + ' (' + (res.data.receiptNumber || '') + ')');
-              el('donGatewayStatusBox').classList.remove('hidden');
-            }
-            state.donatePending = {
-              donationId: res.data.donationId,
-              receiptNumber: res.data.receiptNumber,
-              paymentStatus: 'PENDING_VERIFICATION'
-            };
-            renderUI();
-            var sdkLoaded = await loadExternalScript('https://checkout.razorpay.com/v1/checkout.js');
-            if (sdkLoaded && typeof window.Razorpay === 'function') {
-              var rzpOptions = buildRazorpayCheckoutOptions({
-                orderData: res.data,
-                donor: payload,
-                purpose: payload.purpose,
-                onSuccess: async function (rzpResp) {
-                  var vRes = await verifyWebRazorpayPayment(
-                    {
-                      donationId: res.data.donationId,
-                      orderId: rzpResp.razorpay_order_id || res.data.orderId,
-                      paymentId: rzpResp.razorpay_payment_id || '',
-                      signature: rzpResp.razorpay_signature || ''
-                    },
-                    cfg.functionsBaseUrl,
-                    null,
-                    { lang: state.lang }
-                  );
-                  if (vRes.ok && vRes.data && vRes.data.paymentStatus === 'VERIFIED_SUCCESS') {
-                    state.donatePending = null;
-                    state.donateReceipt = {
-                      id: res.data.donationId,
-                      receiptNumber: vRes.data.receiptNumber || res.data.receiptNumber,
-                      dateStr: new Date().toISOString().slice(0, 10),
-                      donorName: payload.donorName,
-                      anonymous: payload.anonymous,
-                      amountInr: payload.amountInr,
-                      purpose: payload.purpose,
-                      paymentId: rzpResp.razorpay_payment_id || '',
-                      orderId: rzpResp.razorpay_order_id || res.data.orderId,
-                      paymentStatus: 'VERIFIED_SUCCESS'
-                    };
-                    renderUI();
-                  } else {
-                    setText('donFormError', vRes.message || dict.errGeneralBody);
-                    if (el('donFormError')) el('donFormError').classList.remove('hidden');
-                  }
-                },
-                onDismiss: function () {
-                  renderUI();
-                }
-              });
-              var rzp = new window.Razorpay(rzpOptions);
-              rzp.on('payment.failed', async function (failEvt) {
-                var errObj = (failEvt && failEvt.error) || {};
-                var reason = [errObj.code || 'PAYMENT_FAILED', errObj.description || errObj.reason || 'Payment failed'].join(': ');
-                await verifyWebRazorpayPayment(
-                  {
-                    donationId: res.data.donationId,
-                    orderId: res.data.orderId,
-                    paymentFailed: true,
-                    failureReason: reason
-                  },
-                  cfg.functionsBaseUrl,
-                  null,
-                  { lang: state.lang }
-                );
-                state.donatePending = null;
-                setText('donFormError', reason);
-                if (el('donFormError')) el('donFormError').classList.remove('hidden');
-                renderUI();
-              });
-              rzp.open();
-            }
-          } else {
-            state.donatePending = {
-              donationId: (res.data && res.data.donationId) || '',
-              receiptNumber: (res.data && res.data.receiptNumber) || '',
-              paymentStatus: 'PENDING_VERIFICATION'
-            };
-            state.donateClientNonce = 'JBGS' + Date.now().toString(36).toUpperCase().slice(-8);
-            if (el('donUtrInput')) el('donUtrInput').value = '';
-          }
-          renderUI();
-        } finally {
-          state.donateSubmitting = false;
+        if (el('donConfirmModal')) {
+          state.donatePendingConfirmPayload = payload;
+          renderDonateConfirmSummary(payload);
+          el('donConfirmModal').classList.remove('hidden');
+        } else {
+          executeConfirmedDonation(payload);
         }
       });
     }
@@ -2862,9 +3175,32 @@
       updateOfflineBanner();
       if (state.routeView === 'cattle' && state.errorKind === 'offline' && (state.cattleId || state.animalCode)) {
         fetchCattleCard(state.cattleId || state.animalCode, state.animalCode);
+      } else if (state.routeView === 'donate') {
+        fetchPublicPaymentConfigFromFirestore().then(function (cfg) {
+          state.paymentConfig = cfg;
+          if (state.routeView === 'donate') renderUI();
+        });
       }
     });
     window.addEventListener('offline', updateOfflineBanner);
+    window.addEventListener('focus', function () {
+      if (state.routeView === 'donate') {
+        fetchPublicPaymentConfigFromFirestore().then(function (cfg) {
+          state.paymentConfig = cfg;
+          if (state.routeView === 'donate') renderUI();
+        });
+      }
+    });
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && state.routeView === 'donate') {
+          fetchPublicPaymentConfigFromFirestore().then(function (cfg) {
+            state.paymentConfig = cfg;
+            if (state.routeView === 'donate') renderUI();
+          });
+        }
+      });
+    }
   }
 
   var loadedScriptCache = {};

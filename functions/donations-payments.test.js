@@ -68,6 +68,22 @@ function createInMemoryPaymentStore() {
       }
       return null;
     },
+    async findActiveDonationByProviderRef(providerRef, opts = {}) {
+      const cleanRef = String(providerRef || '').trim().toUpperCase();
+      if (!cleanRef) return null;
+      const excludeId = String(opts.excludeDonationId || '').trim();
+      let pendingMatch = null;
+      for (const [id, data] of donations.entries()) {
+        if (excludeId && id === excludeId) continue;
+        if (data.archived === true) continue;
+        const ref = String(data.paymentProviderRef || '').trim().toUpperCase();
+        if (ref !== cleanRef) continue;
+        const st = String(data.paymentStatus || '').toUpperCase();
+        if (st === 'VERIFIED_SUCCESS') return { id, ...data };
+        if (st === 'PENDING_VERIFICATION' && !pendingMatch) pendingMatch = { id, ...data };
+      }
+      return pendingMatch;
+    },
     async getDonationById(id) {
       const data = donations.get(id);
       return data ? { id, ...data } : null;
@@ -646,3 +662,122 @@ test('verifyDonationPayment: records client paymentFailed as FAILED and protects
   assert.equal(store.donations.get(pending.donationId).paymentStatus, 'VERIFIED_SUCCESS');
 });
 
+test('Duplicate Transaction ID guard: blocks duplicate UPI UTR across submissions and Admin verification, while permitting FAILED retries', async () => {
+  const store = createInMemoryPaymentStore();
+  const submitHandler = createSubmitUpiOrManualDonationHandler({
+    verifyIdTokenFn: async (tok) => ({ uid: tok === 'u2' ? 'donor_b' : 'donor_a' }),
+    verifyAppCheckFn: async () => ({ appId: 'app-1' }),
+    store
+  });
+  const reconcileHandler = createReconcileOrRefundDonationHandler({
+    verifyIdTokenFn: async () => ({ uid: 'admin_1', email: 'bhagwankibaat4@gmail.com' }),
+    lookupAdminRoleFn: async () => true,
+    store
+  });
+
+  // 1. Donor A submits UTR4299881100 -> PENDING_VERIFICATION
+  const r1 = createMockRes();
+  await submitHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer u1', 'x-firebase-appcheck': 'eyJ.app.check' },
+      body: {
+        amountInr: 501,
+        donorName: 'रमेश वर्मा',
+        paymentMode: 'UPI',
+        paymentProviderRef: 'UTR4299881100',
+        idempotencyKey: 'dup_test_key_1'
+      }
+    },
+    r1
+  );
+  assert.equal(r1.statusCode, 200);
+  assert.equal(r1.body.paymentStatus, 'PENDING_VERIFICATION');
+
+  // 2. Donor B attempts to reuse SAME UTR with a new idempotencyKey -> blocked 409 DUPLICATE_TRANSACTION_ID
+  const r2 = createMockRes();
+  await submitHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer u2', 'x-firebase-appcheck': 'eyJ.app.check' },
+      body: {
+        amountInr: 501,
+        donorName: 'नकली उपयोगकर्ता',
+        paymentMode: 'UPI',
+        paymentProviderRef: 'UTR4299881100',
+        idempotencyKey: 'dup_test_key_2'
+      }
+    },
+    r2
+  );
+  assert.equal(r2.statusCode, 409);
+  assert.equal(r2.body.error, 'DUPLICATE_TRANSACTION_ID');
+
+  // 3. Admin verifies Donor A's donation -> VERIFIED_SUCCESS
+  const rVerify = createMockRes();
+  await reconcileHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-tok' },
+      body: { donationId: r1.body.donationId, action: 'VERIFY' }
+    },
+    rVerify
+  );
+  assert.equal(rVerify.statusCode, 200);
+  assert.equal(rVerify.body.paymentStatus, 'VERIFIED_SUCCESS');
+
+  // 4. Even if another pending donation somehow carries the same verified UTR, Admin verify blocks duplicate with 409
+  const extraPending = await store.createPendingDonationAndTransaction({
+    donationData: {
+      donorUid: 'donor_c',
+      donorName: 'सुरेश',
+      amountInr: 501,
+      paymentMode: 'UPI',
+      paymentProviderRef: 'UTR4299881100',
+      paymentStatus: 'PENDING_VERIFICATION'
+    },
+    transactionData: { amountInr: 501, status: 'PENDING' }
+  });
+  const rDupVerify = createMockRes();
+  await reconcileHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-tok' },
+      body: { donationId: extraPending.donationId, action: 'VERIFY' }
+    },
+    rDupVerify
+  );
+  assert.equal(rDupVerify.statusCode, 409);
+  assert.equal(rDupVerify.body.error, 'DUPLICATE_TRANSACTION_ID');
+
+  // 5. If an earlier pending attempt with UTR9988776655 is marked FAILED, Donor can resubmit cleanly
+  const rFailSeed = await store.createPendingDonationAndTransaction({
+    donationData: {
+      donorUid: 'donor_a',
+      donorName: 'रमेश वर्मा',
+      amountInr: 101,
+      paymentMode: 'UPI',
+      paymentProviderRef: 'UTR9988776655',
+      paymentStatus: 'FAILED'
+    },
+    transactionData: { amountInr: 101, status: 'FAILED' }
+  });
+  assert.ok(rFailSeed.donationId);
+  const rRetryOk = createMockRes();
+  await submitHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer u1', 'x-firebase-appcheck': 'eyJ.app.check' },
+      body: {
+        amountInr: 101,
+        donorName: 'रमेश वर्मा',
+        paymentMode: 'UPI',
+        paymentProviderRef: 'UTR9988776655',
+        idempotencyKey: 'retry_after_failed_key'
+      }
+    },
+    rRetryOk
+  );
+  assert.equal(rRetryOk.statusCode, 200);
+  assert.equal(rRetryOk.body.paymentStatus, 'PENDING_VERIFICATION');
+});

@@ -52,6 +52,8 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.AppLanguage
+import com.example.core.DonationDateRangeFilter
+import com.example.core.DonationReportExporter
 import com.example.core.GosalaBrand
 import com.example.core.QrAndExportUtils
 import com.example.core.str
@@ -95,6 +97,8 @@ fun DonationAndAdoptionScreen(
     onRefundDonation: (Donation, String, String) -> Unit = { _, _, _ -> },
     onSavePublicPaymentConfig: (PublicPaymentConfig) -> Unit = {},
     onReportOnlineDonationFailure: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onReportOnlineDonationCancelled: (String, String, String) -> Unit = { _, _, _ -> },
+    onCheckOnlineDonationStatus: (String) -> Unit = {},
     onVerifyDonationWithReason: ((String, String, String) -> Unit)? = null,
     onSavePublicPaymentConfigAsync: (suspend (PublicPaymentConfig) -> Result<Unit>)? = null
 ) {
@@ -149,6 +153,8 @@ fun DonationAndAdoptionScreen(
                 onCreateOnlineDonationOrder = onCreateOnlineDonationOrder,
                 onVerifyOnlineDonationPayment = onVerifyOnlineDonationPayment,
                 onReportOnlineDonationFailure = onReportOnlineDonationFailure,
+                onReportOnlineDonationCancelled = onReportOnlineDonationCancelled,
+                onCheckOnlineDonationStatus = onCheckOnlineDonationStatus,
                 onVerifyDonation = { id, status, reason ->
                     if (onVerifyDonationWithReason != null) {
                         onVerifyDonationWithReason(id, status, reason)
@@ -564,6 +570,8 @@ private fun DonationTabContent(
     onCreateOnlineDonationOrder: (Donation, String) -> Unit,
     onVerifyOnlineDonationPayment: (String, String, String, String) -> Unit,
     onReportOnlineDonationFailure: (String, String, String, String) -> Unit,
+    onReportOnlineDonationCancelled: (String, String, String) -> Unit,
+    onCheckOnlineDonationStatus: (String) -> Unit,
     onVerifyDonation: (String, String, String) -> Unit,
     onOpenReceipt: (Donation) -> Unit,
     onEditDonation: (Donation) -> Unit,
@@ -589,11 +597,18 @@ private fun DonationTabContent(
     var clientNonce by remember { mutableStateOf(UUID.randomUUID().toString().take(12)) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
+    var showPrePaymentConfirm by remember { mutableStateOf(false) }
+    var pendingConfirmMode by remember { mutableStateOf("RAZORPAY") }
+    var pendingConfirmAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
     var showCheckoutDialog by remember(activeGatewayOrder?.orderId) { mutableStateOf(false) }
     var gatewayPaymentIdInput by remember(activeGatewayOrder?.orderId) { mutableStateOf("") }
     var gatewaySignatureInput by remember(activeGatewayOrder?.orderId) { mutableStateOf("") }
 
     var adminStatusFilter by remember { mutableStateOf("ALL") }
+    var selectedRangeFilter by remember { mutableStateOf(DonationDateRangeFilter.ALL) }
+    var customStartIso by remember { mutableStateOf("") }
+    var customEndIso by remember { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf("") }
     var failingDonation by remember { mutableStateOf<Donation?>(null) }
 
@@ -646,6 +661,16 @@ private fun DonationTabContent(
     val allDonations = (donationsState as? DataUiState.Success)?.data.orEmpty()
     val metrics = remember(allDonations) {
         DonationAnalyticsHelper.computeSummary(allDonations, QrAndExportUtils.todayIso())
+    }
+    val (resolvedStartIso, resolvedEndIso) = remember(selectedRangeFilter, customStartIso, customEndIso) {
+        if (selectedRangeFilter == DonationDateRangeFilter.CUSTOM) {
+            customStartIso to customEndIso
+        } else {
+            DonationReportExporter.resolvePresetDateRange(selectedRangeFilter)
+        }
+    }
+    val dateFilteredDonations = remember(allDonations, resolvedStartIso, resolvedEndIso) {
+        DonationReportExporter.filterDonationsByDateRange(allDonations, resolvedStartIso, resolvedEndIso)
     }
 
     LazyColumn(
@@ -778,13 +803,13 @@ private fun DonationTabContent(
                             color = ForestGreen
                         )
 
-                        // Preset amount chips: ₹51, ₹101, ₹251, ₹501, ₹1,100, ₹2,100
+                        // Preset amount chips: ₹51, ₹101, ₹251, ₹501, ₹1,001, ₹1,100, ₹2,100
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Donation.PRESET_AMOUNTS.forEach { amt ->
+                            Donation.UI_PRESET_AMOUNTS.forEach { amt ->
                                 val amtStr = amt.toString()
                                 val label = if (amt >= 1000L) "₹${amt / 1000},${String.format(java.util.Locale.US, "%03d", amt % 1000)}" else "₹$amt"
                                 FilterChip(
@@ -843,7 +868,7 @@ private fun DonationTabContent(
                             OutlinedTextField(
                                 value = donorName,
                                 onValueChange = { donorName = it; errorMsg = null },
-                                label = { Text(str(language, "दानदाता का नाम *", "Donor Name *")) },
+                                label = { Text(str(language, "दानदाता का नाम (वैकल्पिक)", "Donor Name (Optional)")) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("donation_name_input")
                             )
@@ -851,7 +876,7 @@ private fun DonationTabContent(
                         OutlinedTextField(
                             value = donorPhone,
                             onValueChange = { donorPhone = it; errorMsg = null },
-                            label = { Text(str(language, "मोबाइल नंबर (रसीद व संपर्क हेतु)", "Mobile Number")) },
+                            label = { Text(str(language, "मोबाइल नंबर (वैकल्पिक)", "Mobile Number (Optional)")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("donation_phone_input")
@@ -887,12 +912,15 @@ private fun DonationTabContent(
                                 "GAU_SEVA" to str(language, "गौ सेवा", "Gau Seva"),
                                 "GREEN_FODDER" to str(language, "हरा चारा", "Green Fodder"),
                                 "MEDICAL_CARE" to str(language, "औषधि व उपचार", "Medical Care"),
-                                "SHED_CONSTRUCTION" to str(language, "शेड निर्माण", "Shelter Shed")
+                                "SHED_MAINTENANCE" to str(language, "गौशाला संचालन", "Gosala Operations"),
+                                "SHED_CONSTRUCTION" to str(language, "शेड निर्माण", "Shelter Shed"),
+                                "GENERAL" to str(language, "सामान्य दान", "General")
                             ).forEach { (k, l) ->
                                 FilterChip(
                                     selected = purpose == k,
                                     onClick = { purpose = k },
-                                    label = { Text(l, style = MaterialTheme.typography.labelSmall) }
+                                    label = { Text(l, style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.testTag("donation_purpose_$k")
                                 )
                             }
                         }
@@ -973,16 +1001,18 @@ private fun DonationTabContent(
                                 ) {
                                     if (hasUpiOrQr) {
                                         Text(
-                                            text = publicPaymentConfig.upiPayeeName.ifBlank { GosalaBrand.NAME_EN },
+                                            text = publicPaymentConfig.upiPayeeName.ifBlank { PublicPaymentConfig.DEFAULT_INITIAL_PAYEE_NAME },
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = ForestGreen
+                                            color = ForestGreen,
+                                            modifier = Modifier.testTag("donation_payee_name_text")
                                         )
                                         if (publicPaymentConfig.hasConfiguredUpi()) {
                                             Text(
                                                 text = "${str(language, "आधिकारिक UPI ID", "Official UPI ID")}: ${publicPaymentConfig.upiVpa}",
                                                 fontWeight = FontWeight.Bold,
-                                                color = ForestGreen
+                                                color = ForestGreen,
+                                                modifier = Modifier.testTag("donation_upi_id_text")
                                             )
                                             Text(
                                                 text = "${str(language, "विवरण / संदर्भ", "Ref / Note")}: Jay Bhole Gosala - $purpose ($upiTxRef)",
@@ -1013,6 +1043,32 @@ private fun DonationTabContent(
                                             }
                                             Text(
                                                 text = str(language, "आधिकारिक अपलोड किया गया UPI QR कोड", "Official Uploaded UPI QR Code"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ForestGreen,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        } else if (publicPaymentConfig.isInitialKotakQrActive()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = Color.White,
+                                                border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.25f))
+                                            ) {
+                                                Image(
+                                                    painter = painterResource(R.drawable.img_initial_kotak_811_qr),
+                                                    contentDescription = "Kotak 811 Official Initial UPI QR Code",
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier
+                                                        .size(210.dp)
+                                                        .padding(6.dp)
+                                                        .testTag("donation_initial_kotak_qr_image")
+                                                )
+                                            }
+                                            Text(
+                                                text = str(
+                                                    language,
+                                                    "Kotak 811 आधिकारिक प्रारंभिक QR • Lovkush Singh Baghel",
+                                                    "Kotak 811 Official Initial QR • Lovkush Singh Baghel"
+                                                ),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = ForestGreen,
                                                 fontWeight = FontWeight.SemiBold
@@ -1160,8 +1216,8 @@ private fun DonationTabContent(
                                         Text(
                                             text = str(
                                                 language,
-                                                "महत्वपूर्ण: UPI भुगतान के बाद कृपया नीचे 6+ अक्षरों/अंकों की वास्तविक UTR / ट्रांजेक्शन संदर्भ संख्या दर्ज करें। Admin सत्यापन (VERIFIED_SUCCESS) के बाद ही डिजिटल रसीद मिलेगी।",
-                                                "Important: After paying via UPI, enter the real 6+ character UTR / Transaction Reference below. Digital receipt unlocks only after Admin verifies (VERIFIED_SUCCESS)."
+                                                "भुगतान सुरक्षा: Static UPI QR भुगतान Gateway/Webhook से स्वतः सत्यापित नहीं होते। कृपया भुगतान के बाद नीचे 6+ अक्षरों/अंकों की वास्तविक UTR / ट्रांजेक्शन संदर्भ संख्या दर्ज करें — Admin Bank/UPI Statement से मिलान के बाद ही भुगतान Verified (VERIFIED_SUCCESS) होगा और रसीद बनेगी।",
+                                                "Payment Security: Static UPI QR payments cannot auto-verify via Gateway/Webhook. Enter your real 6+ char UTR / Reference below — receipts are generated only after Admin verifies against Bank/UPI Statement (VERIFIED_SUCCESS)."
                                             ),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1265,33 +1321,42 @@ private fun DonationTabContent(
                                                 donorPhone = donorPhone,
                                                 donorEmail = donorEmail,
                                                 anonymous = anonymousDonation,
-                                                isHindi = isHindi
+                                                isHindi = isHindi,
+                                                requireDonorName = false
                                             )
                                             if (err != null) {
                                                 errorMsg = err
                                                 return@Button
                                             }
                                             errorMsg = null
+                                            val resolvedName = when {
+                                                anonymousDonation -> "गुप्त दाता / Anonymous Donor"
+                                                donorName.isNotBlank() -> donorName.trim()
+                                                else -> if (isHindi) "गौसेवक" else "Donor"
+                                            }
                                             val key = DonationPaymentHelper.buildIdempotencyKey(
                                                 uid = session.uid,
                                                 amountInr = parsedAmount,
                                                 purpose = purpose,
                                                 clientNonce = clientNonce
                                             )
-                                            onCreateOnlineDonationOrder(
-                                                Donation(
-                                                    donorName = if (anonymousDonation) "गुप्त दाता / Anonymous Donor" else donorName.trim(),
-                                                    donorPhone = donorPhone.trim(),
-                                                    donorEmail = donorEmail.trim(),
-                                                    donorCity = if (anonymousDonation) "" else donorCity.trim(),
-                                                    anonymous = anonymousDonation,
-                                                    purpose = purpose,
-                                                    amountInr = parsedAmount,
-                                                    paymentMode = "RAZORPAY",
-                                                    idempotencyKey = key
-                                                ),
-                                                key
+                                            val gatewayDonation = Donation(
+                                                donorName = resolvedName,
+                                                donorPhone = donorPhone.trim(),
+                                                donorEmail = donorEmail.trim(),
+                                                donorCity = if (anonymousDonation) "" else donorCity.trim(),
+                                                anonymous = anonymousDonation,
+                                                purpose = purpose,
+                                                amountInr = parsedAmount,
+                                                paymentMode = "RAZORPAY",
+                                                idempotencyKey = key
                                             )
+                                            pendingConfirmMode = "RAZORPAY"
+                                            pendingConfirmAction = {
+                                                onCreateOnlineDonationOrder(gatewayDonation, key)
+                                                clientNonce = UUID.randomUUID().toString().take(12)
+                                            }
+                                            showPrePaymentConfirm = true
                                         },
                                         enabled = isGatewayReady && !isSubmitting,
                                         colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
@@ -1320,6 +1385,12 @@ private fun DonationTabContent(
                                                 fontWeight = FontWeight.Bold,
                                                 color = GoshalaGreen
                                             )
+                                            DonationDynamicQrAndStatusCard(
+                                                language = language,
+                                                orderResult = orderRes,
+                                                isSubmitting = isSubmitting,
+                                                onCheckStatus = onCheckOnlineDonationStatus
+                                            )
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1333,10 +1404,9 @@ private fun DonationTabContent(
                                                 }
                                                 OutlinedButton(
                                                     onClick = {
-                                                        onReportOnlineDonationFailure(
+                                                        onReportOnlineDonationCancelled(
                                                             orderRes.donationId,
                                                             orderRes.orderId,
-                                                            "",
                                                             str(language, "दाता द्वारा भुगतान रद्द किया गया", "Payment cancelled by donor")
                                                         )
                                                     },
@@ -1583,50 +1653,79 @@ private fun DonationTabContent(
                                     )
                                 }
                             } else {
+                                fun validateAndBuildManualDonation(): Donation? {
+                                    val err = DonationPaymentHelper.validateDonationInput(
+                                        amountInr = parsedAmount,
+                                        donorName = donorName,
+                                        donorPhone = donorPhone,
+                                        donorEmail = donorEmail,
+                                        anonymous = anonymousDonation,
+                                        isHindi = isHindi,
+                                        requireDonorName = false
+                                    ) ?: if (paymentMode == "UPI") {
+                                        DonationPaymentHelper.validateUpiUtr(refNote, isHindi)
+                                    } else {
+                                        DonationPaymentHelper.validateCashDonationInput(refNote, cashReceiverName, isHindi)
+                                    }
+                                    if (err != null) {
+                                        errorMsg = err
+                                        return null
+                                    }
+                                    errorMsg = null
+                                    val resolvedName = when {
+                                        anonymousDonation -> "गुप्त दाता / Anonymous Donor"
+                                        donorName.isNotBlank() -> donorName.trim()
+                                        else -> if (isHindi) "गौसेवक" else "Donor"
+                                    }
+                                    val key = DonationPaymentHelper.buildIdempotencyKey(
+                                        uid = session.uid,
+                                        amountInr = parsedAmount,
+                                        purpose = purpose,
+                                        clientNonce = clientNonce
+                                    )
+                                    return Donation(
+                                        donorName = resolvedName,
+                                        donorPhone = donorPhone.trim(),
+                                        donorEmail = donorEmail.trim(),
+                                        donorCity = if (anonymousDonation) "" else donorCity.trim(),
+                                        anonymous = anonymousDonation,
+                                        purpose = purpose,
+                                        amountInr = parsedAmount,
+                                        paymentMode = paymentMode,
+                                        paymentProviderRef = refNote.trim(),
+                                        cashReceiverName = if (paymentMode == "CASH") cashReceiverName.trim() else "",
+                                        idempotencyKey = key
+                                    )
+                                }
+
+                                fun dispatchManualDonation(don: Donation) {
+                                    onSubmitDonation(don)
+                                    clientNonce = UUID.randomUUID().toString().take(12)
+                                    refNote = ""
+                                    cashReceiverName = ""
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        val don = validateAndBuildManualDonation() ?: return@OutlinedButton
+                                        pendingConfirmMode = paymentMode
+                                        pendingConfirmAction = { dispatchManualDonation(don) }
+                                        showPrePaymentConfirm = true
+                                    },
+                                    enabled = !isSubmitting,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("review_donation_before_submit_btn")
+                                ) {
+                                    Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp), tint = ForestGreen)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(str(language, "विवरण की समीक्षा व पुष्टि करें", "Review & Confirm Details"), color = ForestGreen)
+                                }
+
                                 Button(
                                     onClick = {
-                                        val err = DonationPaymentHelper.validateDonationInput(
-                                            amountInr = parsedAmount,
-                                            donorName = donorName,
-                                            donorPhone = donorPhone,
-                                            donorEmail = donorEmail,
-                                            anonymous = anonymousDonation,
-                                            isHindi = isHindi
-                                        ) ?: if (paymentMode == "UPI") {
-                                            DonationPaymentHelper.validateUpiUtr(refNote, isHindi)
-                                        } else {
-                                            DonationPaymentHelper.validateCashDonationInput(refNote, cashReceiverName, isHindi)
-                                        }
-                                        if (err != null) {
-                                            errorMsg = err
-                                            return@Button
-                                        }
-                                        errorMsg = null
-                                        val key = DonationPaymentHelper.buildIdempotencyKey(
-                                            uid = session.uid,
-                                            amountInr = parsedAmount,
-                                            purpose = purpose,
-                                            clientNonce = clientNonce
-                                        )
-                                        onSubmitDonation(
-                                            Donation(
-                                                donorName = if (anonymousDonation) "गुप्त दाता / Anonymous Donor" else donorName.trim(),
-                                                donorPhone = donorPhone.trim(),
-                                                donorEmail = donorEmail.trim(),
-                                                donorCity = if (anonymousDonation) "" else donorCity.trim(),
-                                                anonymous = anonymousDonation,
-                                                purpose = purpose,
-                                                amountInr = parsedAmount,
-                                                paymentMode = paymentMode,
-                                                paymentProviderRef = refNote.trim(),
-                                                cashReceiverName = if (paymentMode == "CASH") cashReceiverName.trim() else "",
-                                                idempotencyKey = key
-                                            )
-                                        )
-                                        // Rotate nonce & clear ref for next distinct donation
-                                        clientNonce = UUID.randomUUID().toString().take(12)
-                                        refNote = ""
-                                        cashReceiverName = ""
+                                        val don = validateAndBuildManualDonation() ?: return@Button
+                                        dispatchManualDonation(don)
                                     },
                                     enabled = !isSubmitting,
                                     modifier = Modifier.fillMaxWidth().testTag("submit_donation_button"),
@@ -1679,6 +1778,17 @@ private fun DonationTabContent(
                     fontWeight = FontWeight.Bold
                 )
                 if (isAdminOrPrivileged && allDonations.isNotEmpty()) {
+                    DonationDateRangeAndExportCard(
+                        language = language,
+                        selectedRangeFilter = selectedRangeFilter,
+                        customStartIso = customStartIso,
+                        customEndIso = customEndIso,
+                        filteredDonations = dateFilteredDonations,
+                        includeContactInExport = session.role == UserRole.ADMIN,
+                        onSelectRangeFilter = { selectedRangeFilter = it },
+                        onCustomStartChange = { customStartIso = it },
+                        onCustomEndChange = { customEndIso = it }
+                    )
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
@@ -1692,10 +1802,11 @@ private fun DonationTabContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         val filterItems = listOf(
-                            "ALL" to str(language, "सभी (${allDonations.size})", "All (${allDonations.size})"),
+                            "ALL" to str(language, "सभी (${dateFilteredDonations.size})", "All (${dateFilteredDonations.size})"),
                             "PENDING_VERIFICATION" to "${DonationPaymentHelper.statusLabel("PENDING_VERIFICATION", isHindi)} (${metrics.pendingCount})",
                             "VERIFIED_SUCCESS" to "${DonationPaymentHelper.statusLabel("VERIFIED_SUCCESS", isHindi)} (${metrics.verifiedCount})",
                             "FAILED" to "${DonationPaymentHelper.statusLabel("FAILED", isHindi)} (${metrics.failedCount})",
+                            "CANCELLED" to "${DonationPaymentHelper.statusLabel("CANCELLED", isHindi)} (${metrics.cancelledCount})",
                             "REFUNDED" to "${DonationPaymentHelper.statusLabel("REFUNDED", isHindi)} (${metrics.refundedCount})"
                         )
                         filterItems.forEach { (key, lbl) ->
@@ -1715,7 +1826,8 @@ private fun DonationTabContent(
             is DataUiState.Loading -> item { CircularProgressIndicator(color = ForestGreen) }
             is DataUiState.Error -> item { EmptyStateCard(Icons.Default.ErrorOutline, "Error", donationsState.message) }
             is DataUiState.Success -> {
-                val filtered = donationsState.data.filter { don ->
+                val baseList = if (isAdminOrPrivileged) dateFilteredDonations else donationsState.data
+                val filtered = baseList.filter { don ->
                     val statusMatch = adminStatusFilter == "ALL" || don.paymentStatus == adminStatusFilter
                     val q = searchQuery.trim()
                     val queryMatch = q.isBlank() ||
@@ -1739,7 +1851,7 @@ private fun DonationTabContent(
                     items(filtered, key = { it.id }) { don ->
                         val statusColor = when (don.paymentStatus) {
                             "VERIFIED_SUCCESS" -> GoshalaGreen
-                            "FAILED", "REFUNDED" -> AlertRed
+                            "FAILED", "REFUNDED", "CANCELLED" -> AlertRed
                             else -> Saffron
                         }
                         Card(
@@ -1860,11 +1972,32 @@ private fun DonationTabContent(
         }
     }
 
+    if (showPrePaymentConfirm) {
+        DonationPrePaymentConfirmDialog(
+            language = language,
+            amountInr = parsedAmount,
+            donorName = donorName,
+            donorPhone = donorPhone,
+            anonymous = anonymousDonation,
+            purpose = purpose,
+            paymentMode = pendingConfirmMode,
+            onConfirm = {
+                showPrePaymentConfirm = false
+                pendingConfirmAction?.invoke()
+                pendingConfirmAction = null
+            },
+            onDismiss = {
+                showPrePaymentConfirm = false
+                pendingConfirmAction = null
+            }
+        )
+    }
+
     if (showCheckoutDialog && activeGatewayOrder != null && activeGatewayOrder.ok) {
         RazorpayStandardCheckoutDialog(
             language = language,
             orderResult = activeGatewayOrder,
-            donorName = if (anonymousDonation) "गुप्त दाता / Anonymous Donor" else donorName.trim(),
+            donorName = if (anonymousDonation) "गुप्त दाता / Anonymous Donor" else donorName.trim().ifBlank { "गौसेवक / Donor" },
             donorEmail = donorEmail.trim(),
             donorPhone = donorPhone.trim(),
             purpose = purpose,
@@ -2073,12 +2206,28 @@ internal fun AdminPaymentConfigDialog(
                     modifier = Modifier.fillMaxWidth().testTag("payment_cfg_payee_name")
                 )
 
-                // Official UPI QR Code Image Upload / Replace / Remove
+                // Official UPI QR Code Image Upload / Replace / Remove & Live Donor Preview
+                val previewCleanVpa = cfgVpa.trim()
+                val previewCleanPayee = cfgPayee.trim().ifBlank { PublicPaymentConfig.DEFAULT_INITIAL_PAYEE_NAME }
+                val previewGeneratedQrBitmap = remember(previewCleanVpa, previewCleanPayee) {
+                    if (cfgQrUrl.isBlank() &&
+                        PublicPaymentConfig.UPI_VPA_REGEX.matches(previewCleanVpa) &&
+                        !previewCleanVpa.equals(PublicPaymentConfig.DEFAULT_INITIAL_UPI_VPA, ignoreCase = true)
+                    ) {
+                        val previewUri = DonationPaymentHelper.buildUpiPaymentUri(
+                            upiVpa = previewCleanVpa,
+                            payeeName = previewCleanPayee,
+                            amountInr = 101.0,
+                            transactionNote = "Jay Bhole Gosala Seva"
+                        )
+                        if (previewUri.isNotBlank()) runCatching { QrAndExportUtils.generateQrBitmap(previewUri, 300) }.getOrNull() else null
+                    } else null
+                }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = SoftGreenTint.copy(alpha = 0.4f),
-                    border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.2f)),
-                    modifier = Modifier.fillMaxWidth()
+                    border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth().testTag("payment_cfg_live_preview_card")
                 ) {
                     Column(
                         modifier = Modifier.padding(10.dp),
@@ -2086,10 +2235,20 @@ internal fun AdminPaymentConfigDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = str(language, "आधिकारिक UPI QR कोड फोटो", "Official UPI QR Code Photo"),
+                            text = str(language, "लाइव डोनर प्रीव्यू एवं आधिकारिक QR फोटो", "Live Donor Preview & Official UPI QR"),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = ForestGreen
+                        )
+                        Text(
+                            text = if (previewCleanVpa.isNotBlank()) {
+                                "$previewCleanPayee  •  $previewCleanVpa"
+                            } else {
+                                previewCleanPayee
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = DarkText
                         )
                         if (cfgQrUrl.isNotBlank()) {
                             AsyncImage(
@@ -2097,11 +2256,34 @@ internal fun AdminPaymentConfigDialog(
                                 contentDescription = "Admin Selected UPI QR Preview",
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
-                                    .size(140.dp)
+                                    .size(145.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color.White)
                                     .padding(4.dp)
                                     .testTag("payment_cfg_qr_preview")
+                            )
+                        } else if (previewCleanVpa.equals(PublicPaymentConfig.DEFAULT_INITIAL_UPI_VPA, ignoreCase = true)) {
+                            Image(
+                                painter = painterResource(R.drawable.img_initial_kotak_811_qr),
+                                contentDescription = "Initial Kotak 811 QR Preview",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .size(145.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White)
+                                    .padding(4.dp)
+                                    .testTag("payment_cfg_initial_kotak_preview")
+                            )
+                        } else if (previewGeneratedQrBitmap != null) {
+                            Image(
+                                bitmap = previewGeneratedQrBitmap.asImageBitmap(),
+                                contentDescription = "Generated UPI QR Preview",
+                                modifier = Modifier
+                                    .size(145.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White)
+                                    .padding(4.dp)
+                                    .testTag("payment_cfg_generated_qr_preview")
                             )
                         } else {
                             Text(
@@ -2148,6 +2330,44 @@ internal fun AdminPaymentConfigDialog(
                                     Icon(Icons.Default.Delete, contentDescription = null, tint = AlertRed, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text(str(language, "QR हटाएँ", "Remove QR"), color = AlertRed)
+                                }
+                            }
+                            if (publicPaymentConfig.upiQrImageUrl.isNotBlank() &&
+                                cfgQrUrl.trim() != publicPaymentConfig.upiQrImageUrl.trim()
+                            ) {
+                                OutlinedButton(
+                                    enabled = !isSaving,
+                                    onClick = {
+                                        hasLocalEdits = true
+                                        cfgQrUrl = publicPaymentConfig.upiQrImageUrl
+                                        cfgQrStoragePath = publicPaymentConfig.upiQrStoragePath
+                                        cfgErr = null
+                                    },
+                                    modifier = Modifier.testTag("payment_cfg_revert_saved_qr_btn")
+                                ) {
+                                    Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(str(language, "पुराना सेव QR वापस लगाएँ", "Restore Old QR"))
+                                }
+                            }
+                            if (!previewCleanVpa.equals(PublicPaymentConfig.DEFAULT_INITIAL_UPI_VPA, ignoreCase = true) ||
+                                previewCleanPayee != PublicPaymentConfig.DEFAULT_INITIAL_PAYEE_NAME
+                            ) {
+                                OutlinedButton(
+                                    enabled = !isSaving,
+                                    onClick = {
+                                        hasLocalEdits = true
+                                        cfgVpa = PublicPaymentConfig.DEFAULT_INITIAL_UPI_VPA
+                                        cfgPayee = PublicPaymentConfig.DEFAULT_INITIAL_PAYEE_NAME
+                                        cfgQrUrl = ""
+                                        cfgQrStoragePath = ""
+                                        cfgErr = null
+                                    },
+                                    modifier = Modifier.testTag("payment_cfg_restore_kotak_btn")
+                                ) {
+                                    Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(str(language, "Kotak 811 प्रारंभिक भरें", "Restore Kotak 811"))
                                 }
                             }
                         }

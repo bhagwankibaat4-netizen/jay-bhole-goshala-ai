@@ -405,18 +405,26 @@ service cloud.firestore {
              (!('anonymous' in data) || data.anonymous is bool) &&
              data.purpose is string && data.purpose.size() >= 1 && data.purpose.size() <= 100 &&
              (data.amountInr is int || data.amountInr is float) && data.amountInr > 0 && data.amountInr <= 100000000 &&
+             (!('amount' in data) || ((data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 100000000)) &&
              (!('paymentMode' in data) || data.paymentMode in ['UPI', 'RAZORPAY', 'CASH', 'ONLINE']) &&
+             (!('paymentMethod' in data) || data.paymentMethod in ['UPI', 'RAZORPAY', 'CASH', 'ONLINE']) &&
              data.paymentProviderRef is string && data.paymentProviderRef.size() >= 1 && data.paymentProviderRef.size() <= 120 &&
-             data.paymentStatus in ['PENDING_VERIFICATION', 'VERIFIED_SUCCESS', 'FAILED', 'REFUNDED'] &&
+             data.paymentStatus in ['PENDING_VERIFICATION', 'VERIFIED_SUCCESS', 'FAILED', 'CANCELLED', 'REFUNDED'] &&
              isOptString(data, 'idempotencyKey', 120) &&
              isOptString(data, 'orderId', 120) &&
+             isOptString(data, 'razorpayOrderId', 120) &&
              isOptString(data, 'paymentId', 120) &&
+             isOptString(data, 'razorpayPaymentId', 120) &&
+             isOptString(data, 'utr', 120) &&
+             isOptString(data, 'qrId', 120) &&
              isOptString(data, 'transactionStatus', 40) &&
              isOptString(data, 'reconciliationStatus', 40) &&
              isOptString(data, 'refundStatus', 40) &&
              isOptString(data, 'refundRef', 120) &&
              isOptString(data, 'refundReason', 300) &&
              isOptString(data, 'failureReason', 300) &&
+             isOptString(data, 'verifiedBy', 128) &&
+             (!('verifiedAt' in data) || data.verifiedAt == null || isValidTimestamp(data.verifiedAt)) &&
              (!('archived' in data) || data.archived is bool) &&
              data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 60 &&
              data.dateStr is string && data.dateStr.size() >= 4 && data.dateStr.size() <= 30 &&
@@ -454,7 +462,7 @@ service cloud.firestore {
              data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
              (data.amountInr is int || data.amountInr is float) && data.amountInr > 0 && data.amountInr <= 100000000 &&
              data.paymentMode in ['UPI', 'RAZORPAY', 'CASH', 'ONLINE'] &&
-             data.status in ['PENDING', 'CREATED', 'SUCCESS', 'FAILED', 'REFUNDED'] &&
+             data.status in ['PENDING', 'CREATED', 'SUCCESS', 'FAILED', 'CANCELLED', 'REFUNDED'] &&
              isOptString(data, 'idempotencyKey', 120) &&
              isOptString(data, 'orderId', 120) &&
              isOptString(data, 'paymentId', 120) &&
@@ -952,14 +960,11 @@ service cloud.firestore {
                        isValidId(donationId) &&
                        isValidDonation(incoming()) &&
                        incoming().recordedBy == request.auth.uid &&
+                       incoming().paymentStatus == 'PENDING_VERIFICATION' &&
                        (
                          isAdmin() ||
                          hasStaffPermission('donations', 'ADD') ||
-                         (
-                           !hasStaffDoc() &&
-                           incoming().donorUid == request.auth.uid &&
-                           incoming().paymentStatus == 'PENDING_VERIFICATION'
-                         )
+                         (!hasStaffDoc() && incoming().donorUid == request.auth.uid)
                        );
       allow update: if isSignedIn() &&
                        isValidId(donationId) &&
@@ -967,7 +972,10 @@ service cloud.firestore {
                        incoming().donorUid == existing().donorUid &&
                        incoming().createdAt == existing().createdAt &&
                        (isAdmin() || hasStaffPermission('donations', 'EDIT'));
-      allow delete: if isSignedIn() && isValidId(donationId) && (isAdmin() || hasStaffPermission('donations', 'DELETE'));
+      allow delete: if isSignedIn() &&
+                       isValidId(donationId) &&
+                       isAdmin() &&
+                       existing().paymentStatus != 'VERIFIED_SUCCESS';
     }
 
     match /sponsorships/{sponsorshipId} {
@@ -1163,6 +1171,54 @@ service cloud.firestore {
                                isValidDonationReceipt(incoming()) &&
                                (isAdmin() || hasStaffPermission('donations', 'EDIT'));
       allow delete: if false;
+    }
+
+    match /donationReceipts/{receiptId} {
+      allow get: if isSignedIn() && isValidId(receiptId) && (
+        isAdmin() ||
+        hasStaffPermission('donations', 'VIEW') ||
+        (!hasStaffDoc() && existing().donorUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        hasStaffPermission('donations', 'VIEW') ||
+        (!hasStaffDoc() && resource.data.donorUid == request.auth.uid)
+      );
+      allow create, update: if isSignedIn() &&
+                               isValidId(receiptId) &&
+                               isValidDonationReceipt(incoming()) &&
+                               (isAdmin() || hasStaffPermission('donations', 'EDIT'));
+      allow delete: if false;
+    }
+
+    match /paymentOrders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        isAdmin() ||
+        hasStaffPermission('donations', 'VIEW') ||
+        (!hasStaffDoc() && existing().donorUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        hasStaffPermission('donations', 'VIEW') ||
+        (!hasStaffDoc() && resource.data.donorUid == request.auth.uid)
+      );
+      allow create, update, delete: if false;
+    }
+
+    match /paymentWebhookEvents/{eventId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /donationAuditLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidId(logId) &&
+                       incoming().actorUid == request.auth.uid &&
+                       incoming().action is string && incoming().action.size() >= 1 && incoming().action.size() <= 60 &&
+                       incoming().summary is string && incoming().summary.size() <= 300 &&
+                       isValidTimestamp(incoming().createdAt);
+      allow update, delete: if false;
     }
 
     match /auditLogs/{logId} {

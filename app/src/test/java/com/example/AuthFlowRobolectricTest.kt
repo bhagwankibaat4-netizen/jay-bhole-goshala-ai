@@ -257,6 +257,12 @@ class AuthFlowRobolectricTest {
             .assertIsDisplayed()
 
         // Verify error mapping for additional Firebase error codes
+        val invalidCred = AuthValidator.mapAuthErrorCode(
+            "ERROR_INVALID_CREDENTIAL",
+            "The supplied auth credential is incorrect, malformed or has expired."
+        )
+        assertTrue(invalidCred.messageHi.contains("Google"))
+        assertTrue(invalidCred.messageEn.contains("Google Sign-In"))
         val notAllowed = AuthValidator.mapAuthErrorCode("ERROR_OPERATION_NOT_ALLOWED")
         assertTrue(notAllowed.messageHi.contains("Email/Password"))
         val userNotFound = AuthValidator.mapAuthErrorCode("ERROR_USER_NOT_FOUND")

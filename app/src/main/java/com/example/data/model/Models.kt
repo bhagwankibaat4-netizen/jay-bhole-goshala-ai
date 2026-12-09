@@ -1,6 +1,7 @@
 package com.example.data.model
 
 import androidx.annotation.Keep
+import com.example.core.QrAndExportUtils
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.FieldValue
@@ -665,8 +666,17 @@ data class Donation(
 
     companion object {
         val PRESET_AMOUNTS: List<Long> = listOf(51L, 101L, 251L, 501L, 1100L, 2100L)
-        val ALL_PURPOSES: List<String> = listOf("GAU_SEVA", "GREEN_FODDER", "MEDICAL_CARE", "SHED_CONSTRUCTION", "EMERGENCY_RESCUE")
-        val ALL_STATUSES: List<String> = listOf("PENDING_VERIFICATION", "VERIFIED_SUCCESS", "FAILED", "REFUNDED")
+        val UI_PRESET_AMOUNTS: List<Long> = listOf(51L, 101L, 251L, 501L, 1001L, 1100L, 2100L)
+        val ALL_PURPOSES: List<String> = listOf(
+            "GAU_SEVA",
+            "GREEN_FODDER",
+            "MEDICAL_CARE",
+            "SHED_MAINTENANCE",
+            "SHED_CONSTRUCTION",
+            "EMERGENCY_RESCUE",
+            "GENERAL"
+        )
+        val ALL_STATUSES: List<String> = listOf("PENDING_VERIFICATION", "VERIFIED_SUCCESS", "FAILED", "CANCELLED", "REFUNDED")
         val ALL_PAYMENT_MODES: List<String> = listOf("UPI", "RAZORPAY", "CASH")
     }
 }
@@ -1087,6 +1097,11 @@ data class PublicPaymentConfig(
 
     fun hasOfficialUpiOrQr(): Boolean = hasConfiguredUpi() || hasUploadedQrImage()
 
+    fun isInitialKotakQrActive(): Boolean =
+        paymentsEnabled &&
+            !hasUploadedQrImage() &&
+            upiVpa.trim().equals(DEFAULT_INITIAL_UPI_VPA, ignoreCase = true)
+
     fun isUpiAcceptingPayments(): Boolean = paymentsEnabled && hasOfficialUpiOrQr()
 
     fun isValidBankIfsc(): Boolean {
@@ -1154,7 +1169,7 @@ data class PublicPaymentConfig(
     fun toSaveMap(updatedByUid: String = ""): Map<String, Any> = buildMap {
         put("paymentsEnabled", paymentsEnabled)
         put("upiVpa", upiVpa.trim().take(120))
-        put("upiPayeeName", upiPayeeName.trim().ifBlank { "Jay Bhole Gosala Samiti" }.take(100))
+        put("upiPayeeName", upiPayeeName.trim().ifBlank { DEFAULT_INITIAL_PAYEE_NAME }.take(100))
         put("upiQrImageUrl", upiQrImageUrl.trim().take(2000))
         put("upiQrStoragePath", upiQrStoragePath.trim().take(300))
         put("bankAccountHolderName", bankAccountHolderName.trim().take(120))
@@ -1178,10 +1193,22 @@ data class PublicPaymentConfig(
     }
 
     companion object {
+        const val DEFAULT_INITIAL_UPI_VPA = "7016349563@kotakbank"
+        const val DEFAULT_INITIAL_PAYEE_NAME = "Lovkush Singh Baghel"
+        const val DEFAULT_INITIAL_BANK_NAME = "Kotak Mahindra Bank (Kotak 811)"
+
         val UPI_VPA_REGEX = Regex("^[A-Za-z0-9._-]{2,64}@[A-Za-z0-9]{2,32}$")
         val RZP_KEY_REGEX = Regex("^rzp_(test|live)_[A-Za-z0-9]{6,}$")
         val IFSC_REGEX = Regex("^[A-Z]{4}0[A-Z0-9]{6}$")
         val ACCOUNT_NUMBER_REGEX = Regex("^[0-9A-Za-z]{6,24}$")
+
+        fun defaultInitial(): PublicPaymentConfig = PublicPaymentConfig(
+            paymentsEnabled = true,
+            upiVpa = DEFAULT_INITIAL_UPI_VPA,
+            upiPayeeName = DEFAULT_INITIAL_PAYEE_NAME,
+            bankAccountHolderName = DEFAULT_INITIAL_PAYEE_NAME,
+            bankName = DEFAULT_INITIAL_BANK_NAME
+        )
     }
 }
 
@@ -1193,11 +1220,15 @@ data class DonationSummaryMetrics(
     val verifiedCount: Int = 0,
     val pendingCount: Int = 0,
     val failedCount: Int = 0,
-    val refundedCount: Int = 0
+    val refundedCount: Int = 0,
+    val cancelledCount: Int = 0
 )
 
 object DonationAnalyticsHelper {
-    fun computeSummary(donations: List<Donation>, todayIso: String): DonationSummaryMetrics {
+    fun computeSummary(
+        donations: List<Donation>,
+        todayIso: String = QrAndExportUtils.todayIso()
+    ): DonationSummaryMetrics {
         val monthPrefix = if (todayIso.length >= 7) todayIso.substring(0, 7) else ""
         val yearPrefix = if (todayIso.length >= 4) todayIso.substring(0, 4) else ""
 
@@ -1209,6 +1240,7 @@ object DonationAnalyticsHelper {
         var pendingCount = 0
         var failedCount = 0
         var refundedCount = 0
+        var cancelledCount = 0
 
         for (d in donations) {
             if (d.archived) continue
@@ -1223,6 +1255,7 @@ object DonationAnalyticsHelper {
                 "PENDING_VERIFICATION" -> pendingCount++
                 "FAILED" -> failedCount++
                 "REFUNDED" -> refundedCount++
+                "CANCELLED" -> cancelledCount++
             }
         }
         return DonationSummaryMetrics(
@@ -1233,7 +1266,8 @@ object DonationAnalyticsHelper {
             verifiedCount = verifiedCount,
             pendingCount = pendingCount,
             failedCount = failedCount,
-            refundedCount = refundedCount
+            refundedCount = refundedCount,
+            cancelledCount = cancelledCount
         )
     }
 }
@@ -1279,13 +1313,17 @@ object DonationPaymentHelper {
         donorPhone: String,
         donorEmail: String,
         anonymous: Boolean,
-        isHindi: Boolean
+        isHindi: Boolean,
+        requireDonorName: Boolean = true
     ): String? {
         if (!amountInr.isFinite() || amountInr < 1.0 || amountInr > 10_000_000.0) {
             return if (isHindi) "कृपया ₹1 से ₹1,00,00,000 के बीच मान्य दान राशि दर्ज करें।" else "Please enter a valid donation amount between ₹1 and ₹1,00,00,000."
         }
-        if (!anonymous && donorName.trim().length < 2) {
+        if (!anonymous && requireDonorName && donorName.trim().length < 2) {
             return if (isHindi) "कृपया दानदाता का नाम दर्ज करें (या गुप्त दान चुनें)।" else "Please enter donor name (or select Anonymous Donation)."
+        }
+        if (!anonymous && !requireDonorName && donorName.trim().isNotBlank() && donorName.trim().length < 2) {
+            return if (isHindi) "कृपया कम से कम 2 अक्षरों का नाम दर्ज करें या रिक्त छोड़ें।" else "Enter at least 2 characters for name or leave blank."
         }
         val cleanPhone = donorPhone.trim()
         if (cleanPhone.isNotBlank() && cleanPhone.filter { it.isDigit() }.length !in 10..15) {
@@ -1337,6 +1375,7 @@ object DonationPaymentHelper {
         "PENDING_VERIFICATION" -> if (isHindi) "सत्यापन लंबित" else "Pending"
         "VERIFIED_SUCCESS" -> if (isHindi) "सत्यापित सफल" else "Verified"
         "FAILED" -> if (isHindi) "असफल" else "Failed"
+        "CANCELLED" -> if (isHindi) "रद्द (Cancelled)" else "Cancelled"
         "REFUNDED" -> if (isHindi) "रिफंड" else "Refunded"
         else -> status
     }

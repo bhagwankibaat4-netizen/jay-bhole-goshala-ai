@@ -454,6 +454,7 @@
               <button type="button" class="amount-chip" data-amount="101">₹101</button>
               <button type="button" class="amount-chip" data-amount="251">₹251</button>
               <button type="button" class="amount-chip active" data-amount="501">₹501</button>
+              <button type="button" class="amount-chip" data-amount="1001">₹1,001</button>
               <button type="button" class="amount-chip" data-amount="1100">₹1,100</button>
               <button type="button" class="amount-chip" data-amount="2100">₹2,100</button>
             </div>
@@ -470,11 +471,11 @@
 
             <div class="donate-form-grid">
               <div class="donate-field" id="donNameWrap">
-                <label for="donNameInput" id="donNameLabel">दानदाता का नाम *</label>
-                <input id="donNameInput" type="text" maxlength="100" class="donate-input" placeholder="अपना पूरा नाम लिखें" />
+                <label for="donNameInput" id="donNameLabel">दानदाता का नाम (वैकल्पिक)</label>
+                <input id="donNameInput" type="text" maxlength="100" class="donate-input" placeholder="अपना नाम लिखें (वैकल्पिक)" />
               </div>
               <div class="donate-field">
-                <label for="donPhoneInput" id="donPhoneLabel">मोबाइल नंबर</label>
+                <label for="donPhoneInput" id="donPhoneLabel">मोबाइल नंबर (वैकल्पिक)</label>
                 <input id="donPhoneInput" type="tel" maxlength="15" class="donate-input" placeholder="10 अंकों का मोबाइल नंबर" />
               </div>
               <div class="donate-field">
@@ -493,7 +494,9 @@
                 <option value="GAU_SEVA">गौ सेवा (Gau Seva)</option>
                 <option value="GREEN_FODDER">हरा चारा व पोषण (Green Fodder)</option>
                 <option value="MEDICAL_CARE">चिकित्सा व औषधि (Medical Care)</option>
+                <option value="SHED_MAINTENANCE">गौशाला संचालन (Gosala Operations)</option>
                 <option value="SHED_CONSTRUCTION">शेड व आश्रय निर्माण (Shed Care)</option>
+                <option value="GENERAL">सामान्य दान (General)</option>
               </select>
             </div>
 
@@ -530,6 +533,14 @@
             <div id="donRazorpayPanel" class="upi-qr-panel hidden">
               <p id="donRazorpayNotice" class="donate-notice-text"></p>
               <div id="donGatewayStatusBox" class="donate-alert hidden"></div>
+              <div id="donDynamicQrWrap" class="hidden upi-qr-center">
+                <img id="donDynamicQrImg" class="don-uploaded-qr-img" src="" alt="Razorpay Dynamic UPI QR Code" />
+                <p id="donDynamicQrCaption" class="donate-notice-text"></p>
+              </div>
+              <div id="donGatewayActionRow" class="upi-action-row hidden">
+                <button id="donCheckStatusBtn" type="button" class="btn btn-outline btn-small">सर्वर से स्थिति जाँचें</button>
+                <button id="donCancelOrderBtn" type="button" class="btn btn-outline btn-small">भुगतान रद्द करें</button>
+              </div>
             </div>
 
             <div id="donBankDetailsBox" class="bank-details-panel hidden">
@@ -601,6 +612,20 @@
         <button id="lightboxCloseBtn" type="button" class="lightbox-close" aria-label="बंद करें">✕</button>
         <img id="lightboxImg" src="/assets/default-cow.jpg" alt="गौमाता पूरा फोटो" />
         <div id="lightboxCaption" class="lightbox-caption"></div>
+      </div>
+    </div>
+
+    <!-- Pre-Payment Confirmation Modal (/donate) -->
+    <div id="donConfirmModal" class="lightbox-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="donConfirmTitle">
+      <div class="don-confirm-card">
+        <div class="section-heading" id="donConfirmKicker">भुगतान पुष्टि</div>
+        <h2 id="donConfirmTitle" class="lookup-heading">भुगतान से पहले विवरण की पुष्टि करें</h2>
+        <div id="donConfirmSummary" class="don-confirm-summary"></div>
+        <p id="donConfirmNote" class="donate-notice-text">सर्वर सत्यापन (Webhook / HMAC + API जाँच) के बाद ही आधिकारिक रसीद जारी होगी।</p>
+        <div class="action-bar">
+          <button id="donConfirmBackBtn" type="button" class="btn btn-outline btn-small">वापस जाएं / बदलें</button>
+          <button id="donConfirmProceedBtn" type="button" class="btn btn-primary btn-small">पुष्टि करें व भुगतान करें</button>
+        </div>
       </div>
     </div>
 

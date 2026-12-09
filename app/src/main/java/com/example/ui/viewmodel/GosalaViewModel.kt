@@ -102,7 +102,7 @@ class GosalaViewModel(
             if (err is CancellationException) throw err
             Log.w(TAG, "Public payment config notice", err)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), PublicPaymentConfig())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), PublicPaymentConfig.defaultInitial())
 
     val donationsState: StateFlow<DataUiState<List<Donation>>> =
         repository.observeDonations(session).toUiStateFlow("donations")
@@ -541,6 +541,48 @@ class GosalaViewModel(
                 language = language
             )
             _toastMessage.tryEmit(res.message)
+        }
+    }
+
+    fun reportOnlineDonationCancelled(
+        donationId: String,
+        orderId: String,
+        reason: String,
+        language: AppLanguage
+    ) {
+        _activeGatewayOrder.value = null
+        viewModelScope.launch {
+            val baseUrl = publicPaymentConfig.value.functionsBaseUrl
+            val res = gatewayRepository.reportPaymentCancelled(
+                baseUrl = baseUrl,
+                donationId = donationId,
+                orderId = orderId,
+                reason = reason,
+                language = language
+            )
+            _toastMessage.tryEmit(res.message)
+        }
+    }
+
+    fun checkOnlineDonationStatus(donationId: String, language: AppLanguage) {
+        if (_isSubmitting.value || donationId.isBlank()) return
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            try {
+                val baseUrl = publicPaymentConfig.value.functionsBaseUrl
+                val res = gatewayRepository.checkDonationStatus(
+                    baseUrl = baseUrl,
+                    donationId = donationId,
+                    language = language
+                )
+                if (res.ok) {
+                    _activeGatewayOrder.value = null
+                    syncSummarySnapshotIfPermitted()
+                }
+                _toastMessage.tryEmit(res.message)
+            } finally {
+                _isSubmitting.value = false
+            }
         }
     }
 

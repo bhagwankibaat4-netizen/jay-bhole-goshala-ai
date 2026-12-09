@@ -1317,6 +1317,13 @@ object QrAndExportUtils {
                 context.contentResolver.openInputStream(Uri.parse(cleanUrl))?.use { BitmapFactory.decodeStream(it) }
             }.getOrNull()
             if (localBmp != null) return@withContext localBmp
+        } else if (fallbackUpiUri.contains("7016349563%40kotakbank", ignoreCase = true) ||
+            fallbackUpiUri.contains("7016349563@kotakbank", ignoreCase = true)
+        ) {
+            val bundledBmp = runCatching {
+                BitmapFactory.decodeResource(context.resources, com.example.R.drawable.img_initial_kotak_811_qr)
+            }.getOrNull()
+            if (bundledBmp != null) return@withContext bundledBmp
         }
         val cleanUri = fallbackUpiUri.trim()
         if (cleanUri.isNotBlank()) {

@@ -961,12 +961,18 @@ test("Donations & Go-Seva Sponsorship granular Staff CRUD enforcement (VIEW vs A
       purpose: "FODDER",
       amountInr: 5100,
       paymentProviderRef: "CASH-101",
-      paymentStatus: "VERIFIED_SUCCESS",
+      paymentStatus: "PENDING_VERIFICATION",
       receiptNumber: "RCPT-MGR-1",
       dateStr: "2026-11-20",
       recordedBy: fullCrudUid,
       createdAt: pastDate(),
       updatedAt: pastDate(),
+    })
+  );
+  await assertSucceeds(
+    fullDb.collection("donations").doc("don_mgr_new").update({
+      paymentStatus: "VERIFIED_SUCCESS",
+      updatedAt: pastDate(500),
     })
   );
   await assertSucceeds(
@@ -976,7 +982,8 @@ test("Donations & Go-Seva Sponsorship granular Staff CRUD enforcement (VIEW vs A
       updatedAt: pastDate(500),
     })
   );
-  await assertSucceeds(fullDb.collection("donations").doc("don_seed_1").delete());
+  // Staff cannot delete donations (Admin only, and never if VERIFIED_SUCCESS)
+  await assertFails(fullDb.collection("donations").doc("don_seed_1").delete());
 
   await assertSucceeds(
     fullDb.collection("sponsorships").doc("sp_mgr_new").set({
@@ -2458,7 +2465,7 @@ test("Donation Phase 1 security: public cannot forge receipts or SUCCESS payment
   await assertFails(otherPublicDb.collection("donation_receipts").doc("don_pub_1").get());
   await assertFails(adminDb.collection("donation_receipts").doc("don_pub_1").delete());
 
-  // 4. Admin can mark a donation REFUNDED
+  // 4. Admin creates a donation as PENDING_VERIFICATION and marks it REFUNDED
   await assertSucceeds(
     adminDb.collection("donations").doc("don_refund_1").set({
       donorUid: PUBLIC_UID,
@@ -2470,13 +2477,19 @@ test("Donation Phase 1 security: public cannot forge receipts or SUCCESS payment
       amountInr: 501,
       paymentMode: "RAZORPAY",
       paymentProviderRef: "pay_123",
-      paymentStatus: "REFUNDED",
-      refundStatus: "PROCESSED",
-      refundRef: "rfnd_123",
+      paymentStatus: "PENDING_VERIFICATION",
       receiptNumber: "JBGS-RCPT-501",
       dateStr: "2026-12-01",
       recordedBy: ADMIN_UID,
       createdAt: pastDate(900),
+      updatedAt: pastDate(900),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("donations").doc("don_refund_1").update({
+      paymentStatus: "REFUNDED",
+      refundStatus: "PROCESSED",
+      refundRef: "rfnd_123",
       updatedAt: pastDate(500),
     })
   );

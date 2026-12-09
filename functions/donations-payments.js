@@ -26,6 +26,12 @@ const {
   verifyAdminCaller,
   verifyAppCheckTokenHeader
 } = require('./firebase-diagnostics.js');
+const {
+  computeWebhookEventKey,
+  guardAndRecordWebhookReplay,
+  createRazorpayDynamicQrCode,
+  verifyPaymentStatusWithRazorpayApi
+} = require('./donation-v2-services.js');
 
 const ALLOWED_ORIGINS = Object.freeze([
   'https://gen-lang-client-0821187064.web.app',
@@ -73,12 +79,13 @@ function sanitizeDonationInput(body) {
   const safe = body && typeof body === 'object' ? body : {};
   const amountInr = Number(safe.amountInr);
   const anonymous = Boolean(safe.anonymous);
+  const requireDonorName = safe.requireDonorName === true;
   const rawName = typeof safe.donorName === 'string' ? safe.donorName.trim() : '';
   const donorName = rawName
     ? rawName.slice(0, 100)
     : anonymous
       ? 'गुप्त दाता / Anonymous Donor'
-      : '';
+      : (requireDonorName ? '' : 'गौसेवक / Donor');
   const donorPhone = typeof safe.donorPhone === 'string' ? safe.donorPhone.trim().slice(0, 20) : '';
   const donorEmail = typeof safe.donorEmail === 'string' ? safe.donorEmail.trim().slice(0, 120) : '';
   const donorCity = typeof safe.donorCity === 'string' ? safe.donorCity.trim().slice(0, 100) : '';
@@ -94,12 +101,13 @@ function sanitizeDonationInput(body) {
     typeof safe.manualReceiptNumber === 'string' ? safe.manualReceiptNumber.trim().slice(0, 60) : '';
   const idempotencyKey =
     typeof safe.idempotencyKey === 'string' ? safe.idempotencyKey.trim().slice(0, 120) : '';
+  const requestDynamicQr = safe.requestDynamicQr === true;
 
   const errors = [];
   if (!Number.isFinite(amountInr) || amountInr < 1 || amountInr > 100_000_000) {
     errors.push('दान राशि ₹1 से ₹10,00,00,000 के बीच होनी चाहिए।');
   }
-  if (!anonymous && donorName.length < 2) {
+  if (!anonymous && requireDonorName && donorName.length < 2) {
     errors.push('कृपया दानदाता का वैध नाम दर्ज करें।');
   }
   if (donorEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(donorEmail)) {
@@ -128,7 +136,8 @@ function sanitizeDonationInput(body) {
       paymentProviderRef,
       cashReceiverName,
       manualReceiptNumber,
-      idempotencyKey
+      idempotencyKey,
+      requestDynamicQr
     }
   };
 }
@@ -283,23 +292,127 @@ function createFirestorePaymentStore(firestoreDb, FieldValue) {
       const doc = snap.docs[0];
       return { id: doc.id, ...doc.data() };
     },
+    async findActiveDonationByProviderRef(providerRef, opts = {}) {
+      const cleanRef = String(providerRef || '').trim();
+      if (!cleanRef) return null;
+      const excludeId = String(opts.excludeDonationId || '').trim();
+      const snap = await firestoreDb
+        .collection('donations')
+        .where('paymentProviderRef', '==', cleanRef)
+        .limit(10)
+        .get();
+      if (snap.empty) return null;
+      let pendingMatch = null;
+      for (const doc of snap.docs) {
+        if (excludeId && doc.id === excludeId) continue;
+        const data = doc.data() || {};
+        if (data.archived === true) continue;
+        const st = String(data.paymentStatus || '').toUpperCase();
+        if (st === 'VERIFIED_SUCCESS') {
+          return { id: doc.id, ...data };
+        }
+        if (st === 'PENDING_VERIFICATION' && !pendingMatch) {
+          pendingMatch = { id: doc.id, ...data };
+        }
+      }
+      return pendingMatch;
+    },
+    async findDonationByQrId(qrId) {
+      const cleanQr = String(qrId || '').trim();
+      if (!cleanQr) return null;
+      const snap = await firestoreDb
+        .collection('donations')
+        .where('qrId', '==', cleanQr)
+        .limit(1)
+        .get();
+      if (snap.empty) return null;
+      const doc = snap.docs[0];
+      return { id: doc.id, ...doc.data() };
+    },
     async getDonationById(donationId) {
       const snap = await firestoreDb.collection('donations').doc(donationId).get();
       if (!snap.exists) return null;
       return { id: snap.id, ...snap.data() };
     },
+    async hasProcessedWebhookEvent(eventKey) {
+      const cleanKey = String(eventKey || '').trim();
+      if (!cleanKey) return false;
+      const snap = await firestoreDb.collection('paymentWebhookEvents').doc(cleanKey).get();
+      return snap.exists ? snap.data() : false;
+    },
+    async markWebhookEventProcessed(eventKey, eventMeta = {}) {
+      const cleanKey = String(eventKey || '').trim();
+      if (!cleanKey) return;
+      const now = serverNow();
+      await firestoreDb.collection('paymentWebhookEvents').doc(cleanKey).set(
+        {
+          eventKey: cleanKey,
+          eventType: String(eventMeta.eventType || '').slice(0, 80),
+          donationId: String(eventMeta.donationId || '').slice(0, 128),
+          orderId: String(eventMeta.orderId || '').slice(0, 120),
+          paymentId: String(eventMeta.paymentId || '').slice(0, 120),
+          processedAt: now
+        },
+        { merge: true }
+      );
+    },
     async createPendingDonationAndTransaction({ donationData, transactionData }) {
       const donRef = firestoreDb.collection('donations').doc();
       const txRef = firestoreDb.collection('payment_transactions').doc();
       const now = serverNow();
+      const amountNum = Number(donationData.amountInr || donationData.amount || 0);
+      const safeMethod = String(donationData.paymentMethod || donationData.paymentMode || 'RAZORPAY');
+      const safeOrderId = String(donationData.razorpayOrderId || donationData.orderId || '');
+      const safeUtr = String(donationData.utr || donationData.paymentProviderRef || '');
       const batch = firestoreDb.batch();
-      batch.set(donRef, { ...donationData, createdAt: now, updatedAt: now });
+      batch.set(donRef, {
+        ...donationData,
+        amount: amountNum,
+        paymentMethod: safeMethod,
+        razorpayOrderId: safeOrderId,
+        razorpayPaymentId: String(donationData.razorpayPaymentId || donationData.paymentId || ''),
+        utr: safeUtr,
+        verifiedAt: null,
+        verifiedBy: '',
+        createdAt: now,
+        updatedAt: now
+      });
       batch.set(txRef, {
         ...transactionData,
         entityType: 'DONATION',
         entityId: donRef.id,
         createdAt: now,
         updatedAt: now
+      });
+      if (safeOrderId) {
+        const orderRef = firestoreDb.collection('paymentOrders').doc(safeOrderId);
+        batch.set(orderRef, {
+          orderId: safeOrderId,
+          donationId: donRef.id,
+          donorUid: String(donationData.donorUid || ''),
+          amountInr: amountNum,
+          amountPaise: Number(transactionData.amountPaise || Math.round(amountNum * 100)),
+          currency: 'INR',
+          purpose: String(donationData.purpose || 'GAU_SEVA'),
+          paymentMethod: safeMethod,
+          status: 'CREATED',
+          qrId: String(donationData.qrId || ''),
+          receiptNumber: String(donationData.receiptNumber || ''),
+          idempotencyKey: String(donationData.idempotencyKey || ''),
+          createdAt: now,
+          updatedAt: now
+        });
+      }
+      const donAuditRef = firestoreDb.collection('donationAuditLogs').doc();
+      batch.set(donAuditRef, {
+        actorUid: String(donationData.donorUid || 'SYSTEM'),
+        actorRole: 'PUBLIC',
+        action: 'CREATE_DONATION',
+        donationId: donRef.id,
+        orderId: safeOrderId,
+        paymentStatus: String(donationData.paymentStatus || 'PENDING_VERIFICATION'),
+        summary: `Created ${safeMethod} donation ₹${amountNum} (${donationData.purpose || 'GAU_SEVA'})`.slice(0, 300),
+        createdAt: now
       });
       await batch.commit();
       return { donationId: donRef.id, transactionId: txRef.id };
@@ -320,6 +433,9 @@ function createFirestorePaymentStore(firestoreDb, FieldValue) {
       if (!donSnap.exists) return null;
       const existing = donSnap.data() || {};
       const finalReceiptNo = existing.receiptNumber || receiptNumber || buildReceiptNumber();
+      const finalPaymentId = paymentId || existing.paymentId || existing.razorpayPaymentId || '';
+      const finalOrderId = orderId || existing.orderId || existing.razorpayOrderId || '';
+      const finalMethod = paymentMode || existing.paymentMethod || existing.paymentMode || 'RAZORPAY';
       const now = serverNow();
 
       const batch = firestoreDb.batch();
@@ -327,34 +443,55 @@ function createFirestorePaymentStore(firestoreDb, FieldValue) {
         paymentStatus: 'VERIFIED_SUCCESS',
         transactionStatus: 'SUCCESS',
         reconciliationStatus,
-        paymentId: paymentId || existing.paymentId || '',
-        orderId: orderId || existing.orderId || '',
-        paymentProviderRef: paymentId || existing.paymentProviderRef || orderId || finalReceiptNo,
+        paymentId: finalPaymentId,
+        razorpayPaymentId: finalPaymentId,
+        orderId: finalOrderId,
+        razorpayOrderId: finalOrderId,
+        paymentMethod: finalMethod,
+        paymentProviderRef: finalPaymentId || existing.paymentProviderRef || finalOrderId || finalReceiptNo,
         receiptNumber: finalReceiptNo,
+        verifiedAt: now,
+        verifiedBy: actorUid || 'SYSTEM_WEBHOOK',
         updatedAt: now
       });
 
-      const receiptRef = firestoreDb.collection('donation_receipts').doc(donationId);
-      batch.set(
-        receiptRef,
-        {
-          receiptNumber: finalReceiptNo,
-          donationId,
-          donorUid: existing.donorUid || '',
-          donorName: existing.anonymous ? 'गुप्त दाता / Anonymous Donor' : existing.donorName || '',
-          actualDonorName: existing.donorName || '',
-          anonymous: Boolean(existing.anonymous),
-          amountInr: Number(existing.amountInr || 0),
-          purpose: existing.purpose || 'GAU_SEVA',
-          paymentMode: paymentMode || existing.paymentMode || 'RAZORPAY',
-          paymentId: paymentId || existing.paymentId || '',
-          orderId: orderId || existing.orderId || '',
-          dateStr: existing.dateStr || todayIsoDate(),
-          issuedAt: now,
-          verifiedBy: actorUid || 'SYSTEM_WEBHOOK'
-        },
-        { merge: true }
-      );
+      const receiptPayload = {
+        receiptNumber: finalReceiptNo,
+        donationId,
+        donorUid: existing.donorUid || '',
+        donorName: existing.anonymous ? 'गुप्त दाता / Anonymous Donor' : existing.donorName || '',
+        actualDonorName: existing.donorName || '',
+        anonymous: Boolean(existing.anonymous),
+        amountInr: Number(existing.amountInr || existing.amount || 0),
+        amount: Number(existing.amountInr || existing.amount || 0),
+        purpose: existing.purpose || 'GAU_SEVA',
+        paymentMode: finalMethod,
+        paymentMethod: finalMethod,
+        paymentId: finalPaymentId,
+        razorpayPaymentId: finalPaymentId,
+        orderId: finalOrderId,
+        razorpayOrderId: finalOrderId,
+        utr: existing.utr || (finalMethod === 'UPI' ? existing.paymentProviderRef || '' : ''),
+        dateStr: existing.dateStr || todayIsoDate(),
+        issuedAt: now,
+        verifiedBy: actorUid || 'SYSTEM_WEBHOOK'
+      };
+      batch.set(firestoreDb.collection('donation_receipts').doc(donationId), receiptPayload, { merge: true });
+      batch.set(firestoreDb.collection('donationReceipts').doc(donationId), receiptPayload, { merge: true });
+
+      if (finalOrderId) {
+        batch.set(
+          firestoreDb.collection('paymentOrders').doc(finalOrderId),
+          {
+            status: 'PAID',
+            razorpayPaymentId: finalPaymentId,
+            receiptNumber: finalReceiptNo,
+            verifiedAt: now,
+            updatedAt: now
+          },
+          { merge: true }
+        );
+      }
 
       const txSnap = await firestoreDb
         .collection('payment_transactions')
@@ -364,22 +501,35 @@ function createFirestorePaymentStore(firestoreDb, FieldValue) {
       for (const txDoc of txSnap.docs) {
         batch.update(txDoc.ref, {
           status: 'SUCCESS',
-          paymentId: paymentId || existing.paymentId || '',
-          orderId: orderId || existing.orderId || '',
+          paymentId: finalPaymentId,
+          orderId: finalOrderId,
           verifiedAt: now,
           updatedAt: now
         });
       }
 
-      const auditRef = firestoreDb.collection('auditLogs').doc();
-      batch.set(auditRef, {
+      const summaryText = (auditSummary || `Verified donation ${donationId} (${finalReceiptNo})`).slice(0, 300);
+      const actorRole = actorUid === 'RAZORPAY_WEBHOOK' || actorUid === 'RAZORPAY_API_VERIFY' ? 'SYSTEM' : 'ADMIN';
+      batch.set(firestoreDb.collection('auditLogs').doc(), {
         actorUid: actorUid || 'SYSTEM',
         actorName: actorName || 'Payment Verifier',
-        actorRole: actorUid === 'RAZORPAY_WEBHOOK' ? 'SYSTEM' : 'ADMIN',
+        actorRole,
         action: 'VERIFY_PAYMENT',
         module: 'donations',
         entityId: donationId,
-        summary: (auditSummary || `Verified donation ${donationId} (${finalReceiptNo})`).slice(0, 300),
+        summary: summaryText,
+        createdAt: now
+      });
+      batch.set(firestoreDb.collection('donationAuditLogs').doc(), {
+        actorUid: actorUid || 'SYSTEM',
+        actorName: actorName || 'Payment Verifier',
+        actorRole,
+        action: 'VERIFY_PAYMENT',
+        donationId,
+        orderId: finalOrderId,
+        paymentId: finalPaymentId,
+        paymentStatus: 'VERIFIED_SUCCESS',
+        summary: summaryText,
         createdAt: now
       });
 
@@ -401,17 +551,30 @@ function createFirestorePaymentStore(firestoreDb, FieldValue) {
       const existing = donSnap.data() || {};
       const now = serverNow();
       const resolvedActorRole = actorRole || (actorUid === 'RAZORPAY_WEBHOOK' ? 'SYSTEM' : 'ADMIN');
+      const finalOrderId = orderId || existing.orderId || existing.razorpayOrderId || '';
+      const finalPaymentId = paymentId || existing.paymentId || existing.razorpayPaymentId || '';
+      const cleanReason = String(failureReason || 'Payment failed').slice(0, 300);
 
       const batch = firestoreDb.batch();
       batch.update(donRef, {
         paymentStatus: 'FAILED',
         transactionStatus: 'FAILED',
         reconciliationStatus: 'FAILED',
-        paymentId: paymentId || existing.paymentId || '',
-        orderId: orderId || existing.orderId || '',
-        failureReason: String(failureReason || 'Payment failed').slice(0, 300),
+        paymentId: finalPaymentId,
+        razorpayPaymentId: finalPaymentId,
+        orderId: finalOrderId,
+        razorpayOrderId: finalOrderId,
+        failureReason: cleanReason,
         updatedAt: now
       });
+
+      if (finalOrderId) {
+        batch.set(
+          firestoreDb.collection('paymentOrders').doc(finalOrderId),
+          { status: 'FAILED', failureReason: cleanReason, updatedAt: now },
+          { merge: true }
+        );
+      }
 
       const txSnap = await firestoreDb
         .collection('payment_transactions')
@@ -421,25 +584,109 @@ function createFirestorePaymentStore(firestoreDb, FieldValue) {
       for (const txDoc of txSnap.docs) {
         batch.update(txDoc.ref, {
           status: 'FAILED',
-          failureReason: String(failureReason || 'Payment failed').slice(0, 300),
+          failureReason: cleanReason,
           updatedAt: now
         });
       }
 
-      const auditRef = firestoreDb.collection('auditLogs').doc();
-      batch.set(auditRef, {
+      const summaryText = `Donation ${donationId} marked FAILED: ${cleanReason.slice(0, 180)}`;
+      batch.set(firestoreDb.collection('auditLogs').doc(), {
         actorUid,
         actorName,
         actorRole: resolvedActorRole,
         action: 'PAYMENT_FAILED',
         module: 'donations',
         entityId: donationId,
-        summary: `Donation ${donationId} marked FAILED: ${String(failureReason).slice(0, 180)}`,
+        summary: summaryText,
+        createdAt: now
+      });
+      batch.set(firestoreDb.collection('donationAuditLogs').doc(), {
+        actorUid,
+        actorName,
+        actorRole: resolvedActorRole,
+        action: 'PAYMENT_FAILED',
+        donationId,
+        orderId: finalOrderId,
+        paymentId: finalPaymentId,
+        paymentStatus: 'FAILED',
+        summary: summaryText,
         createdAt: now
       });
 
       await batch.commit();
       return { donationId, status: 'FAILED' };
+    },
+    async markDonationCancelled({
+      donationId,
+      orderId = '',
+      failureReason = 'Cancelled by donor',
+      actorUid = 'SYSTEM',
+      actorName = 'Donor Checkout',
+      actorRole = 'PUBLIC'
+    }) {
+      const donRef = firestoreDb.collection('donations').doc(donationId);
+      const donSnap = await donRef.get();
+      if (!donSnap.exists) return null;
+      const existing = donSnap.data() || {};
+      const now = serverNow();
+      const finalOrderId = orderId || existing.orderId || existing.razorpayOrderId || '';
+      const cleanReason = String(failureReason || 'Cancelled by donor').slice(0, 300);
+
+      const batch = firestoreDb.batch();
+      batch.update(donRef, {
+        paymentStatus: 'CANCELLED',
+        transactionStatus: 'CANCELLED',
+        reconciliationStatus: 'CANCELLED',
+        failureReason: cleanReason,
+        updatedAt: now
+      });
+
+      if (finalOrderId) {
+        batch.set(
+          firestoreDb.collection('paymentOrders').doc(finalOrderId),
+          { status: 'CANCELLED', failureReason: cleanReason, updatedAt: now },
+          { merge: true }
+        );
+      }
+
+      const txSnap = await firestoreDb
+        .collection('payment_transactions')
+        .where('entityId', '==', donationId)
+        .limit(5)
+        .get();
+      for (const txDoc of txSnap.docs) {
+        batch.update(txDoc.ref, {
+          status: 'CANCELLED',
+          failureReason: cleanReason,
+          updatedAt: now
+        });
+      }
+
+      const summaryText = `Donation ${donationId} marked CANCELLED: ${cleanReason.slice(0, 180)}`;
+      batch.set(firestoreDb.collection('auditLogs').doc(), {
+        actorUid,
+        actorName,
+        actorRole,
+        action: 'PAYMENT_CANCELLED',
+        module: 'donations',
+        entityId: donationId,
+        summary: summaryText,
+        createdAt: now
+      });
+      batch.set(firestoreDb.collection('donationAuditLogs').doc(), {
+        actorUid,
+        actorName,
+        actorRole,
+        action: 'PAYMENT_CANCELLED',
+        donationId,
+        orderId: finalOrderId,
+        paymentStatus: 'CANCELLED',
+        summary: summaryText,
+        createdAt: now
+      });
+
+      await batch.commit();
+      return { donationId, status: 'CANCELLED' };
     },
     async markDonationRefunded({
       donationId,
@@ -451,7 +698,10 @@ function createFirestorePaymentStore(firestoreDb, FieldValue) {
       const donRef = firestoreDb.collection('donations').doc(donationId);
       const donSnap = await donRef.get();
       if (!donSnap.exists) return null;
+      const existing = donSnap.data() || {};
       const now = serverNow();
+      const safeRefundRef = String(refundRef || '').slice(0, 120);
+      const safeReason = String(refundReason || 'Admin initiated refund').slice(0, 300);
 
       const batch = firestoreDb.batch();
       batch.update(donRef, {
@@ -459,10 +709,18 @@ function createFirestorePaymentStore(firestoreDb, FieldValue) {
         transactionStatus: 'REFUNDED',
         refundStatus: 'PROCESSED',
         reconciliationStatus: 'REFUNDED',
-        refundRef: String(refundRef || '').slice(0, 120),
-        refundReason: String(refundReason || 'Admin initiated refund').slice(0, 300),
+        refundRef: safeRefundRef,
+        refundReason: safeReason,
         updatedAt: now
       });
+
+      if (existing.orderId) {
+        batch.set(
+          firestoreDb.collection('paymentOrders').doc(existing.orderId),
+          { status: 'REFUNDED', refundRef: safeRefundRef, updatedAt: now },
+          { merge: true }
+        );
+      }
 
       const txSnap = await firestoreDb
         .collection('payment_transactions')
@@ -472,20 +730,32 @@ function createFirestorePaymentStore(firestoreDb, FieldValue) {
       for (const txDoc of txSnap.docs) {
         batch.update(txDoc.ref, {
           status: 'REFUNDED',
-          refundRef: String(refundRef || '').slice(0, 120),
+          refundRef: safeRefundRef,
           updatedAt: now
         });
       }
 
-      const auditRef = firestoreDb.collection('auditLogs').doc();
-      batch.set(auditRef, {
+      const summaryText = `Refunded donation ${donationId} (Ref: ${refundRef || 'MANUAL'}) — ${String(refundReason).slice(0, 140)}`;
+      const actorRole = actorUid === 'RAZORPAY_WEBHOOK' ? 'SYSTEM' : 'ADMIN';
+      batch.set(firestoreDb.collection('auditLogs').doc(), {
         actorUid,
         actorName,
-        actorRole: actorUid === 'RAZORPAY_WEBHOOK' ? 'SYSTEM' : 'ADMIN',
+        actorRole,
         action: 'REFUND',
         module: 'donations',
         entityId: donationId,
-        summary: `Refunded donation ${donationId} (Ref: ${refundRef || 'MANUAL'}) — ${String(refundReason).slice(0, 140)}`,
+        summary: summaryText,
+        createdAt: now
+      });
+      batch.set(firestoreDb.collection('donationAuditLogs').doc(), {
+        actorUid,
+        actorName,
+        actorRole,
+        action: 'REFUND',
+        donationId,
+        orderId: existing.orderId || '',
+        paymentStatus: 'REFUNDED',
+        summary: summaryText,
         createdAt: now
       });
 
@@ -644,6 +914,28 @@ function createDonationOrderHandler(deps = {}) {
         });
       }
 
+      let dynamicQr = {
+        created: false,
+        dynamicQrEnabled: false,
+        fallbackToCheckout: true,
+        qrId: '',
+        qrImageUrl: '',
+        upiQrString: ''
+      };
+      if (d.requestDynamicQr) {
+        dynamicQr = await createRazorpayDynamicQrCode({
+          fetchImpl,
+          keyId: cleanKeyId,
+          keySecret: cleanKeySecret,
+          amountPaise: d.amountPaise,
+          receiptNumber,
+          purpose: d.purpose,
+          donorUid: authCheck.uid,
+          donationOrderId: orderId,
+          signal: controller.signal
+        });
+      }
+
       const created = await store.createPendingDonationAndTransaction({
         donationData: {
           donorUid: authCheck.uid,
@@ -658,6 +950,7 @@ function createDonationOrderHandler(deps = {}) {
           paymentProviderRef: orderId,
           orderId,
           paymentId: '',
+          qrId: dynamicQr.qrId || '',
           idempotencyKey: d.idempotencyKey,
           paymentStatus: 'PENDING_VERIFICATION',
           transactionStatus: 'CREATED',
@@ -691,6 +984,11 @@ function createDonationOrderHandler(deps = {}) {
         currency: 'INR',
         keyId: cleanKeyId,
         razorpayKeyId: cleanKeyId,
+        dynamicQrEnabled: Boolean(dynamicQr.dynamicQrEnabled),
+        fallbackToCheckout: Boolean(dynamicQr.fallbackToCheckout),
+        qrId: dynamicQr.qrId || '',
+        qrImageUrl: dynamicQr.qrImageUrl || '',
+        upiQrString: dynamicQr.upiQrString || '',
         messageHi: 'सुरक्षित भुगतान ऑर्डर तैयार है।'
       });
     } catch (err) {
@@ -713,11 +1011,18 @@ function createDonationOrderHandler(deps = {}) {
  */
 function verifyDonationPaymentHandler(deps = {}) {
   const logger = deps.logger || console;
+  const fetchImpl = deps.fetchImpl || globalThis.fetch;
   const verifyIdTokenFn = deps.verifyIdTokenFn || null;
   const verifyAppCheckFn = deps.verifyAppCheckFn || null;
   const requireValidAppCheck = deps.requireValidAppCheck !== false;
+  const getRazorpayCredentials =
+    deps.getRazorpayCredentials ||
+    (() => ({
+      keyId: process.env.RAZORPAY_KEY_ID || '',
+      keySecret: deps.getRazorpayKeySecret ? deps.getRazorpayKeySecret() : (process.env.RAZORPAY_KEY_SECRET || '')
+    }));
   const getRazorpayKeySecret =
-    deps.getRazorpayKeySecret || (() => process.env.RAZORPAY_KEY_SECRET || '');
+    deps.getRazorpayKeySecret || (() => getRazorpayCredentials().keySecret || '');
   const store = deps.store;
 
   return async function handleVerifyDonationPayment(req, res) {
@@ -751,12 +1056,16 @@ function verifyDonationPaymentHandler(deps = {}) {
     const orderId = String(body.razorpay_order_id || body.orderId || '').trim();
     const paymentId = String(body.razorpay_payment_id || body.paymentId || '').trim();
     const signature = String(body.razorpay_signature || body.signature || '').trim();
+    const paymentCancelledFlag = body.paymentCancelled === true;
     const paymentFailedFlag = body.paymentFailed === true;
-    const failureReason = String(body.failureReason || 'Cancelled or failed during Razorpay Checkout')
+    const failureReason = String(
+      body.failureReason ||
+        (paymentCancelledFlag ? 'Cancelled by donor during checkout' : 'Cancelled or failed during Razorpay Checkout')
+    )
       .trim()
       .slice(0, 240);
 
-    if (!donationId || (!paymentFailedFlag && (!orderId || !paymentId || !signature))) {
+    if (!donationId || (!paymentFailedFlag && !paymentCancelledFlag && (!orderId || !paymentId || !signature))) {
       return sendJson(res, 400, {
         ok: false,
         error: 'missing_verification_fields',
@@ -783,8 +1092,11 @@ function verifyDonationPaymentHandler(deps = {}) {
       });
     }
 
-    // Already verified idempotently? Never overwrite verified payment with a client failure report!
-    if (existingDonation.paymentStatus === 'VERIFIED_SUCCESS' && (paymentFailedFlag || existingDonation.paymentId === paymentId)) {
+    // Already verified idempotently? Never overwrite verified payment with a client failure/cancel report!
+    if (
+      existingDonation.paymentStatus === 'VERIFIED_SUCCESS' &&
+      (paymentFailedFlag || paymentCancelledFlag || existingDonation.paymentId === paymentId)
+    ) {
       return sendJson(res, 200, {
         ok: true,
         verified: true,
@@ -794,6 +1106,29 @@ function verifyDonationPaymentHandler(deps = {}) {
         receiptId: donationId,
         receiptNumber: existingDonation.receiptNumber,
         messageHi: 'भुगतान पहले से सत्यापित है। डिजिटल रसीद तैयार है।'
+      });
+    }
+
+    if (paymentCancelledFlag) {
+      if (typeof store.markDonationCancelled === 'function') {
+        await store.markDonationCancelled({
+          donationId,
+          orderId: orderId || existingDonation.orderId || '',
+          failureReason,
+          actorUid: authCheck.uid,
+          actorName: authCheck.name || 'Donor Checkout',
+          actorRole: 'PUBLIC'
+        });
+      }
+      return sendJson(res, 200, {
+        ok: false,
+        verified: false,
+        error: 'PAYMENT_CANCELLED',
+        paymentStatus: 'CANCELLED',
+        donationId,
+        receiptNumber: existingDonation.receiptNumber || '',
+        messageHi: 'भुगतान दानदाता द्वारा रद्द कर दिया गया (CANCELLED)। आप कभी भी पुनः प्रयास कर सकते हैं।',
+        messageEn: 'Payment was cancelled by the donor. You can retry anytime.'
       });
     }
 
@@ -829,7 +1164,9 @@ function verifyDonationPaymentHandler(deps = {}) {
       });
     }
 
-    const keySecret = String(getRazorpayKeySecret() || '').trim();
+    const creds = getRazorpayCredentials();
+    const keySecret = String(getRazorpayKeySecret() || creds.keySecret || '').trim();
+    const keyId = String(creds.keyId || '').trim();
     if (!keySecret) {
       return sendJson(res, 412, {
         ok: false,
@@ -858,6 +1195,45 @@ function verifyDonationPaymentHandler(deps = {}) {
       });
     }
 
+    // Double-check against Razorpay API when keyId + keySecret + fetchImpl are available
+    if (keyId && typeof fetchImpl === 'function') {
+      const apiCheck = await verifyPaymentStatusWithRazorpayApi({
+        fetchImpl,
+        keyId,
+        keySecret,
+        orderId,
+        paymentId,
+        expectedAmountPaise: Math.round(Number(existingDonation.amountInr || 0) * 100)
+      });
+      if (apiCheck.checked && !apiCheck.verified) {
+        if (apiCheck.status === 'FAILED' || apiCheck.status === 'AMOUNT_MISMATCH' || apiCheck.status === 'ORDER_MISMATCH' || apiCheck.status === 'NOT_FOUND_OR_INVALID') {
+          await store.markDonationFailed({
+            donationId,
+            orderId,
+            paymentId,
+            failureReason: `Razorpay API verification failed (${apiCheck.status})`,
+            actorUid: authCheck.uid,
+            actorName: 'Razorpay API Verifier'
+          });
+          return sendJson(res, 400, {
+            ok: false,
+            verified: false,
+            error: apiCheck.status,
+            paymentStatus: 'FAILED',
+            messageHi: 'Razorpay सर्वर जाँच में भुगतान सत्यापित नहीं हो सका। रसीद जारी नहीं की गई।'
+          });
+        }
+        return sendJson(res, 202, {
+          ok: false,
+          verified: false,
+          paymentStatus: 'PENDING_VERIFICATION',
+          donationId,
+          receiptNumber: existingDonation.receiptNumber || '',
+          messageHi: 'भुगतान बैंक/Razorpay से अभी कैप्चर (Capture) होने की प्रतीक्षा में है। कृपया कुछ क्षण बाद स्थिति जाँचें।'
+        });
+      }
+    }
+
     const result = await store.markDonationVerifiedAndIssueReceipt({
       donationId,
       paymentId,
@@ -865,7 +1241,7 @@ function verifyDonationPaymentHandler(deps = {}) {
       paymentMode: 'RAZORPAY',
       actorUid: authCheck.uid,
       actorName: authCheck.name || 'Razorpay Checkout',
-      auditSummary: `Razorpay signature verified payment ${paymentId}`
+      auditSummary: `Razorpay HMAC + API verified payment ${paymentId}`
     });
 
     return sendJson(res, 200, {
@@ -916,17 +1292,39 @@ function createRazorpayWebhookHandler(deps = {}) {
     const eventType = String(event.event || '').trim();
     const paymentEntity = event?.payload?.payment?.entity || {};
     const refundEntity = event?.payload?.refund?.entity || {};
-    const orderId = String(paymentEntity.order_id || '').trim();
+    const qrEntity = event?.payload?.qr_code?.entity || {};
+    const orderId = String(paymentEntity.order_id || qrEntity.notes?.orderId || '').trim();
     const paymentId = String(paymentEntity.id || refundEntity.payment_id || '').trim();
+    const qrId = String(qrEntity.id || '').trim();
 
     let donation = null;
     if (orderId) donation = await store.findDonationByOrderId(orderId);
     if (!donation && paymentId) donation = await store.findDonationByPaymentId(paymentId);
+    if (!donation && qrId && typeof store.findDonationByQrId === 'function') {
+      donation = await store.findDonationByQrId(qrId);
+    }
     if (!donation) {
       return res.status(200).json({ ok: true, ignored: true, reason: 'no_matching_donation' });
     }
 
-    if (eventType === 'payment.captured' || eventType === 'order.paid') {
+    const eventKey = computeWebhookEventKey(req, rawBody, event);
+    const replayCheck = await guardAndRecordWebhookReplay(store, eventKey, {
+      eventType,
+      donationId: donation.id,
+      orderId,
+      paymentId
+    });
+    if (replayCheck.replayBlocked) {
+      return res.status(200).json({
+        ok: true,
+        idempotent: true,
+        replayBlocked: true,
+        eventKey,
+        donationId: donation.id
+      });
+    }
+
+    if (eventType === 'payment.captured' || eventType === 'order.paid' || eventType === 'qr_code.credited') {
       if (donation.paymentStatus === 'VERIFIED_SUCCESS') {
         return res.status(200).json({ ok: true, idempotent: true, donationId: donation.id });
       }
@@ -937,7 +1335,7 @@ function createRazorpayWebhookHandler(deps = {}) {
         paymentMode: 'RAZORPAY',
         actorUid: 'RAZORPAY_WEBHOOK',
         actorName: 'Razorpay Webhook',
-        auditSummary: `Webhook ${eventType} confirmed ${paymentId || orderId}`
+        auditSummary: `Webhook ${eventType} confirmed ${paymentId || orderId || qrId}`
       });
       return res.status(200).json({
         ok: true,
@@ -1067,6 +1465,19 @@ function createSubmitUpiOrManualDonationHandler(deps = {}) {
     }
 
     const ref = rawRef;
+    if (safeMode === 'UPI' && typeof store.findActiveDonationByProviderRef === 'function') {
+      const dupUtr = await store.findActiveDonationByProviderRef(ref);
+      if (dupUtr) {
+        return sendJson(res, 409, {
+          ok: false,
+          error: 'DUPLICATE_TRANSACTION_ID',
+          donationId: dupUtr.id,
+          receiptNumber: dupUtr.receiptNumber || '',
+          messageHi: `यह UPI UTR / Transaction ID (${ref}) पहले ही किसी अन्य दान में दर्ज/सत्यापित हो चुका है। डुप्लिकेट प्रविष्टि रोक दी गई।`,
+          messageEn: `Duplicate UPI UTR / Transaction ID (${ref}) is already recorded on another donation.`
+        });
+      }
+    }
 
     // CRITICAL: Static UPI QR & Manual submissions NEVER auto-verify!
     const created = await store.createPendingDonationAndTransaction({
@@ -1168,6 +1579,23 @@ function createReconcileOrRefundDonationHandler(deps = {}) {
     }
 
     if (action === 'VERIFY' || action === 'RECONCILE') {
+      const refToCheck = String(existing.paymentProviderRef || externalRef || '').trim();
+      if (
+        String(existing.paymentMode || '').toUpperCase() === 'UPI' &&
+        refToCheck &&
+        typeof store.findActiveDonationByProviderRef === 'function'
+      ) {
+        const otherDup = await store.findActiveDonationByProviderRef(refToCheck, { excludeDonationId: donationId });
+        if (otherDup && otherDup.id !== donationId && String(otherDup.paymentStatus || '').toUpperCase() === 'VERIFIED_SUCCESS') {
+          return sendJson(res, 409, {
+            ok: false,
+            error: 'DUPLICATE_TRANSACTION_ID',
+            donationId: otherDup.id,
+            messageHi: `यह Transaction ID / UTR (${refToCheck}) पहले ही अन्य सत्यापित दान में उपयोग हो चुका है।`,
+            messageEn: `Duplicate Transaction ID / UTR (${refToCheck}) is already verified on another donation.`
+          });
+        }
+      }
       const verified = await store.markDonationVerifiedAndIssueReceipt({
         donationId,
         paymentId: externalRef || existing.paymentId,
@@ -1256,11 +1684,153 @@ function createReconcileOrRefundDonationHandler(deps = {}) {
   };
 }
 
+/**
+ * 6. `checkDonationPaymentStatus` — Server-side payment status lookup & Razorpay API sync.
+ */
+function checkDonationPaymentStatusHandler(deps = {}) {
+  const verifyIdTokenFn = deps.verifyIdTokenFn || null;
+  const verifyAppCheckFn = deps.verifyAppCheckFn || null;
+  const requireValidAppCheck = deps.requireValidAppCheck !== false;
+  const lookupAdminRoleFn = deps.lookupAdminRoleFn || null;
+  const fetchImpl = deps.fetchImpl || globalThis.fetch;
+  const getRazorpayCredentials =
+    deps.getRazorpayCredentials ||
+    (() => ({
+      keyId: process.env.RAZORPAY_KEY_ID || '',
+      keySecret: process.env.RAZORPAY_KEY_SECRET || ''
+    }));
+  const store = deps.store;
+
+  return async function handleCheckDonationPaymentStatus(req, res) {
+    applyCors(req, res);
+    if (req.method === 'OPTIONS') return res.status(204).send('');
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'method_not_allowed' });
+
+    const authCheck = await verifyAuthenticatedCaller(req, verifyIdTokenFn);
+    if (!authCheck.authenticated) {
+      return sendJson(res, 401, {
+        ok: false,
+        error: 'unauthenticated',
+        messageHi: authCheck.errorHi,
+        messageEn: authCheck.errorEn
+      });
+    }
+    if (requireValidAppCheck) {
+      const appCheckInfo = await verifyAppCheckTokenHeader(req, verifyAppCheckFn);
+      if (!appCheckInfo.valid) {
+        return sendJson(res, 401, {
+          ok: false,
+          error: 'app_check_invalid',
+          messageHi: 'HTTP 401: सुरक्षा टोकन (App Check) मान्य नहीं है।'
+        });
+      }
+    }
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const donationId = String(body.donationId || '').trim();
+    if (!donationId) {
+      return sendJson(res, 400, { ok: false, error: 'missing_donation_id', messageHi: 'donationId आवश्यक है।' });
+    }
+
+    const existing = await store.getDonationById(donationId);
+    if (!existing) {
+      return sendJson(res, 404, { ok: false, error: 'donation_not_found', messageHi: 'दान रिकॉर्ड नहीं मिला।' });
+    }
+
+    const isOwner = existing.donorUid && existing.donorUid === authCheck.uid;
+    const isAdmin = !isOwner && typeof lookupAdminRoleFn === 'function' ? await lookupAdminRoleFn(authCheck.uid) : false;
+    if (!isOwner && !isAdmin) {
+      return sendJson(res, 403, { ok: false, error: 'forbidden', messageHi: 'इस दान की स्थिति देखने की अनुमति नहीं है।' });
+    }
+
+    if (
+      existing.paymentStatus === 'VERIFIED_SUCCESS' ||
+      existing.paymentStatus === 'REFUNDED' ||
+      existing.paymentMode !== 'RAZORPAY' ||
+      !existing.orderId
+    ) {
+      return sendJson(res, 200, {
+        ok: true,
+        verified: existing.paymentStatus === 'VERIFIED_SUCCESS',
+        donationId: existing.id,
+        orderId: existing.orderId || '',
+        paymentId: existing.paymentId || '',
+        paymentStatus: existing.paymentStatus,
+        receiptNumber: existing.receiptNumber || '',
+        messageHi: `वर्तमान भुगतान स्थिति: ${existing.paymentStatus}`
+      });
+    }
+
+    const { keyId, keySecret } = getRazorpayCredentials();
+    const apiCheck = await verifyPaymentStatusWithRazorpayApi({
+      fetchImpl,
+      keyId,
+      keySecret,
+      orderId: existing.orderId,
+      paymentId: existing.paymentId || '',
+      expectedAmountPaise: Math.round(Number(existing.amountInr || 0) * 100)
+    });
+
+    if (apiCheck.verified) {
+      const verified = await store.markDonationVerifiedAndIssueReceipt({
+        donationId: existing.id,
+        paymentId: apiCheck.paymentId || existing.paymentId,
+        orderId: existing.orderId,
+        paymentMode: 'RAZORPAY',
+        actorUid: 'RAZORPAY_API_VERIFY',
+        actorName: 'Razorpay Status Sync',
+        auditSummary: `Server status check confirmed ${apiCheck.paymentId || existing.orderId}`
+      });
+      return sendJson(res, 200, {
+        ok: true,
+        verified: true,
+        donationId: existing.id,
+        orderId: existing.orderId,
+        paymentId: apiCheck.paymentId || '',
+        paymentStatus: 'VERIFIED_SUCCESS',
+        receiptNumber: verified.receiptNumber,
+        messageHi: 'भुगतान सर्वर से सत्यापित हो गया। डिजिटल रसीद तैयार है।'
+      });
+    }
+
+    if (apiCheck.checked && apiCheck.status === 'FAILED') {
+      await store.markDonationFailed({
+        donationId: existing.id,
+        orderId: existing.orderId,
+        paymentId: apiCheck.paymentId || '',
+        failureReason: apiCheck.failureReason || 'Razorpay status failed',
+        actorUid: 'RAZORPAY_API_VERIFY',
+        actorName: 'Razorpay Status Sync'
+      });
+      return sendJson(res, 200, {
+        ok: false,
+        verified: false,
+        donationId: existing.id,
+        orderId: existing.orderId,
+        paymentStatus: 'FAILED',
+        receiptNumber: existing.receiptNumber || '',
+        messageHi: 'भुगतान असफल दर्ज हुआ है।'
+      });
+    }
+
+    return sendJson(res, 200, {
+      ok: true,
+      verified: false,
+      donationId: existing.id,
+      orderId: existing.orderId,
+      paymentStatus: existing.paymentStatus || 'PENDING_VERIFICATION',
+      receiptNumber: existing.receiptNumber || '',
+      messageHi: 'भुगतान अभी भी सत्यापन लंबित है।'
+    });
+  };
+}
+
 let createDonationOrder = null;
 let verifyDonationPayment = null;
 let razorpayWebhook = null;
 let submitUpiOrManualDonation = null;
 let reconcileOrRefundDonation = null;
+let checkDonationPaymentStatus = null;
 
 try {
   const { onRequest } = require('firebase-functions/v2/https');
@@ -1285,9 +1855,7 @@ try {
   const lookupAdminRoleFn = async (uid) => {
     try {
       const adminSnap = await firestoreDb.collection('admins').doc(uid).get();
-      if (adminSnap.exists && adminSnap.data()?.active !== false) return true;
-      const snap = await firestoreDb.collection('users').doc(uid).get();
-      return snap.exists && String(snap.data()?.role || '').toUpperCase() === 'ADMIN';
+      return Boolean(adminSnap.exists && adminSnap.data()?.active !== false);
     } catch {
       return false;
     }
@@ -1319,7 +1887,7 @@ try {
       region: DEFAULT_REGION,
       invoker: 'public',
       timeoutSeconds: 60,
-      secrets: [razorpayKeySecretSecret],
+      secrets: [razorpayKeyIdSecret, razorpayKeySecretSecret],
       cors: false
     },
     verifyDonationPaymentHandler({
@@ -1327,6 +1895,10 @@ try {
       verifyIdTokenFn,
       verifyAppCheckFn,
       requireValidAppCheck: true,
+      getRazorpayCredentials: () => ({
+        keyId: razorpayKeyIdSecret.value() || '',
+        keySecret: razorpayKeySecretSecret.value() || ''
+      }),
       getRazorpayKeySecret: () => razorpayKeySecretSecret.value() || '',
       store
     })
@@ -1380,6 +1952,27 @@ try {
       store
     })
   );
+
+  checkDonationPaymentStatus = onRequest(
+    {
+      region: DEFAULT_REGION,
+      invoker: 'public',
+      timeoutSeconds: 60,
+      secrets: [razorpayKeyIdSecret, razorpayKeySecretSecret],
+      cors: false
+    },
+    checkDonationPaymentStatusHandler({
+      verifyIdTokenFn,
+      verifyAppCheckFn,
+      requireValidAppCheck: true,
+      lookupAdminRoleFn,
+      getRazorpayCredentials: () => ({
+        keyId: razorpayKeyIdSecret.value() || '',
+        keySecret: razorpayKeySecretSecret.value() || ''
+      }),
+      store
+    })
+  );
 } catch {
   // Local Node test context exports factories directly
 }
@@ -1400,9 +1993,11 @@ module.exports = {
   createRazorpayWebhookHandler,
   createSubmitUpiOrManualDonationHandler,
   createReconcileOrRefundDonationHandler,
+  checkDonationPaymentStatusHandler,
   createDonationOrder,
   verifyDonationPayment,
   razorpayWebhook,
   submitUpiOrManualDonation,
-  reconcileOrRefundDonation
+  reconcileOrRefundDonation,
+  checkDonationPaymentStatus
 };
