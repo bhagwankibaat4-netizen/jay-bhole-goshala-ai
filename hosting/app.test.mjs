@@ -1227,5 +1227,173 @@ test('Real Web DOM UI journey: /donate displays Kotak 811 QR, reflects live Admi
   assert.equal(elements.get('rcptValAmount').textContent, '₹1');
 });
 
+test('Bilingual Privacy Policy Page: routes, firebase.json rewrites, honest disclosures & DOM switch', async () => {
+  // 1. Routing resolves /privacy-policy and /privacy cleanly without disturbing cattle/donate routes
+  assert.deepEqual(app.resolveRoute('/privacy-policy', ''), { view: 'privacy', animalCode: null, cattleId: null });
+  assert.deepEqual(app.resolveRoute('/privacy-policy/', ''), { view: 'privacy', animalCode: null, cattleId: null });
+  assert.deepEqual(app.resolveRoute('/privacy', ''), { view: 'privacy', animalCode: null, cattleId: null });
+  assert.equal(app.PRIVACY_POLICY_PATH, '/privacy-policy');
 
+  // 2. firebase.json rewrites map /privacy-policy before wildcard **
+  const fbJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'firebase.json'), 'utf8'));
+  const rewrites = fbJson.hosting.rewrites;
+  const privIdx = rewrites.findIndex((r) => r.source === '/privacy-policy' && r.destination === '/index.html');
+  const wildIdx = rewrites.findIndex((r) => r.source === '**' && r.destination === '/index.html');
+  assert.ok(privIdx >= 0, 'Expected /privacy-policy rewrite in firebase.json');
+  assert.ok(rewrites.some((r) => r.source === '/privacy' && r.destination === '/index.html'));
+  assert.ok(privIdx < wildIdx, '/privacy-policy rewrite must appear before ** catch-all');
+
+  // 3. hosting/index.html contains Hindi & English privacy blocks, official contact & registration details, mailto/tel links, and zero placeholders
+  const html = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
+  for (const id of [
+    'navPrivacyBtn',
+    'homePrivacyLink',
+    'privacySection',
+    'privacyLangHiBtn',
+    'privacyLangEnBtn',
+    'privacyContentHi',
+    'privacyContentEn',
+    'privacyEmailLinkHi',
+    'privacyPhoneLinkHi',
+    'privacyEmailLinkEn',
+    'privacyPhoneLinkEn'
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `Expected hosting/index.html to include id="${id}"`);
+  }
+
+  const privacySectionMatch = html.match(/<section id="privacySection"[\s\S]*?<\/section>/);
+  assert.ok(privacySectionMatch, 'Expected #privacySection block in index.html');
+  const privacyHtml = privacySectionMatch[0];
+
+  for (const token of [
+    'Firebase Authentication',
+    'Google Sign-In',
+    'Cloud Firestore',
+    'Firebase Storage',
+    'publicApproved == true',
+    'UPI / RAZORPAY / CASH',
+    'Firebase AI Logic (Gemini)',
+    'RECORD_AUDIO',
+    'CAMERA',
+    'PickVisualMedia',
+    'Google AdMob',
+    'AD_ID',
+    '2404',
+    '21/04/2022',
+    'jaybholegoshalasamiti0@gmail.com',
+    'mailto:jaybholegoshalasamiti0@gmail.com',
+    '8818846152',
+    'tel:8818846152',
+    'ग्राम मेहदोरा, तहसील पोरसा, जिला मुरैना, मध्य प्रदेश, भारत।',
+    'Village Mehdora, Tehsil Porsa, District Morena, Madhya Pradesh, India.',
+    'Jay Bhole Gosala Samiti',
+    'जय भोले गौशाला समिति'
+  ]) {
+    assert.ok(privacyHtml.includes(token), `Expected #privacySection to include "${token}"`);
+  }
+
+  for (const placeholder of ['[OFFICIAL_CONTACT_EMAIL]', '[OFFICIAL_CONTACT_PHONE]', '[OFFICIAL_CONTACT_ADDRESS]']) {
+    assert.equal(privacyHtml.includes(placeholder), false, `Placeholder ${placeholder} must be removed from #privacySection`);
+  }
+
+  const hiBlockMatch = privacyHtml.match(/<div id="privacyContentHi"[\s\S]*?<!-- ENGLISH PRIVACY POLICY -->/);
+  const enBlockMatch = privacyHtml.match(/<div id="privacyContentEn"[\s\S]*$/);
+  assert.ok(hiBlockMatch && enBlockMatch, 'Expected separate Hindi & English privacy blocks');
+  for (const block of [hiBlockMatch[0], enBlockMatch[0]]) {
+    assert.ok(block.includes('2404'));
+    assert.ok(block.includes('21/04/2022'));
+    assert.ok(block.includes('href="mailto:jaybholegoshalasamiti0@gmail.com"'));
+    assert.ok(block.includes('href="tel:8818846152"'));
+  }
+
+  // 4. DOM route rendering on /privacy-policy toggles cleanly between Hindi & English
+  const vm = await import('node:vm');
+  const appJsCode = fs.readFileSync(path.resolve(__dirname, 'app.js'), 'utf8');
+  const elements = new Map();
+  function makeClassList() {
+    const set = new Set();
+    return {
+      add: (...cls) => cls.forEach((c) => set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      toggle: (c, force) => {
+        if (force === undefined) {
+          if (set.has(c)) { set.delete(c); return false; }
+          set.add(c); return true;
+        }
+        if (force) { set.add(c); return true; }
+        set.delete(c); return false;
+      },
+      contains: (c) => set.has(c)
+    };
+  }
+  function makeNode(id, tagName = 'div') {
+    const listeners = {};
+    return {
+      id,
+      tagName: tagName.toUpperCase(),
+      value: '',
+      href: '#',
+      textContent: '',
+      classList: makeClassList(),
+      addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+      dispatchEvent(evt) {
+        const e = Object.assign({ preventDefault() {}, target: this }, evt);
+        for (const fn of listeners[evt.type] || []) fn(e);
+      },
+      focus() {},
+      closest() { return null; },
+      querySelectorAll() { return []; }
+    };
+  }
+  for (const m of html.matchAll(/<([a-zA-Z0-9]+)[^>]*\bid="([^"]+)"/g)) {
+    elements.set(m[2], makeNode(m[2], m[1]));
+  }
+  const docListeners = {};
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    URL,
+    window: null,
+    document: {
+      documentElement: { lang: 'hi' },
+      head: { appendChild() {} },
+      body: { classList: makeClassList() },
+      title: '',
+      getElementById: (id) => elements.get(id) || null,
+      createElement: (tag) => makeNode('dyn_' + tag, tag),
+      addEventListener: (t, fn) => { (docListeners[t] ||= []).push(fn); }
+    },
+    fetch: async () => ({ ok: false, status: 404, json: async () => ({}) }),
+    navigator: { onLine: true },
+    history: {
+      pushState(_s, _t, url) {
+        sandbox.location.pathname = String(url);
+      },
+      replaceState() {}
+    },
+    addEventListener() {},
+    location: { pathname: '/privacy-policy', search: '', href: 'https://gen-lang-client-0821187064.web.app/privacy-policy' },
+    encodeURIComponent,
+    decodeURIComponent
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(appJsCode, sandbox);
+  for (const fn of docListeners.DOMContentLoaded || []) await fn();
+
+  assert.equal(elements.get('privacySection').classList.contains('hidden'), false);
+  assert.equal(elements.get('privacyContentHi').classList.contains('hidden'), false);
+  assert.equal(elements.get('privacyContentEn').classList.contains('hidden'), true);
+
+  elements.get('privacyLangEnBtn').dispatchEvent({ type: 'click' });
+  assert.equal(elements.get('privacyContentHi').classList.contains('hidden'), true);
+  assert.equal(elements.get('privacyContentEn').classList.contains('hidden'), false);
+  assert.equal(elements.get('navPrivacyText').textContent, 'Privacy Policy');
+
+  elements.get('langHiBtn').dispatchEvent({ type: 'click' });
+  assert.equal(elements.get('privacyContentHi').classList.contains('hidden'), false);
+  assert.equal(elements.get('privacyContentEn').classList.contains('hidden'), true);
+});
 

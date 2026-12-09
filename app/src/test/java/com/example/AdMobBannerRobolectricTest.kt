@@ -92,6 +92,21 @@ class AdMobBannerRobolectricTest {
     }
 
     @Test
+    fun `merged manifest keeps admob ad id and opts out of adservices privacy sandbox permissions`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val packageInfo = context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.GET_PERMISSIONS
+        )
+        val requestedPermissions = packageInfo.requestedPermissions?.toSet().orEmpty()
+
+        assertTrue(requestedPermissions.contains("com.google.android.gms.permission.AD_ID"))
+        assertFalse(requestedPermissions.contains("android.permission.ACCESS_ADSERVICES_ATTRIBUTION"))
+        assertFalse(requestedPermissions.contains("android.permission.ACCESS_ADSERVICES_TOPICS"))
+        assertFalse(requestedPermissions.contains("android.permission.ACCESS_ADSERVICES_AD_ID"))
+    }
+
+    @Test
     fun `admob initializer runs exactly once across repeated calls and never crashes on error`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         var initCount = 0

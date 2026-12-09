@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,6 +39,8 @@ import com.example.core.str
 import com.example.data.model.*
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GosalaOfficialLogo
+import com.example.ui.components.PrivacyPolicyDialog
+import com.example.ui.components.PrivacyPolicyInfo
 import com.example.ui.components.RoleBadgeChip
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.DataUiState
@@ -354,6 +358,15 @@ fun ProfileSettingsScreen(
     onOpenReports: () -> Unit,
     onSignOut: () -> Unit
 ) {
+    var showPrivacyPolicy by remember { mutableStateOf(false) }
+
+    if (showPrivacyPolicy) {
+        PrivacyPolicyDialog(
+            initialLanguage = language,
+            onDismiss = { showPrivacyPolicy = false }
+        )
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -542,6 +555,60 @@ fun ProfileSettingsScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
+                }
+            }
+        }
+
+        // Privacy Policy Card
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clickable { showPrivacyPolicy = true }
+                    .testTag("profile_privacy_policy_button")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PrivacyTip,
+                        contentDescription = null,
+                        tint = ForestGreen
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = str(language, "गोपनीयता नीति (Privacy Policy)", "Privacy Policy"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ForestGreen
+                        )
+                        Text(
+                            text = str(
+                                language,
+                                "डेटा उपयोग, कैमरा, माइक, AdMob व वेब लिंक देखें",
+                                "View data usage, camera, mic, AdMob & web policy"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = PrivacyPolicyInfo.WEB_URL,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = str(language, "गोपनीयता नीति खोलें", "Open Privacy Policy"),
+                        tint = ForestGreen
+                    )
                 }
             }
         }

@@ -24,6 +24,9 @@
         <a id="navDonateBtn" href="/donate" class="btn btn-saffron btn-small">
           <span id="navDonateText">दान करें</span>
         </a>
+        <a id="navPrivacyBtn" href="/privacy-policy" class="btn btn-outline btn-small">
+          <span id="navPrivacyText">गोपनीयता नीति</span>
+        </a>
         <button id="backHomeNavBtn" type="button" class="btn btn-outline btn-small hidden">
           <span id="backHomeNavText">होम डैशबोर्ड</span>
         </button>
@@ -171,6 +174,7 @@
           <span id="homeFooterAddress">ग्राम – मेहदोरा, विकासखंड – पोरसा, जिला – मुरैना, मध्य प्रदेश, भारत।</span>
         </div>
         <span id="homeFooterTag" class="home-footer-tag">सुरक्षित डिजिटल गौवंश पहचान एवं प्रबंधन पोर्टल</span>
+        <a id="homePrivacyLink" href="/privacy-policy" class="home-footer-privacy-link">गोपनीयता नीति (Privacy Policy)</a>
       </footer>
     </section>
 
@@ -600,6 +604,188 @@
                   <a id="rcptWhatsappBtn" class="btn btn-whatsapp btn-small" href="#" target="_blank" rel="noopener noreferrer">WhatsApp रसीद</a>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- PRIVACY POLICY PAGE (/privacy-policy)                     -->
+    <!-- ========================================================= -->
+    <section id="privacySection" class="privacy-page hidden" aria-label="Privacy Policy">
+      <article class="hero-card">
+        <div class="hero-header">
+          <div class="pvc-org-group">
+            <img
+              class="hero-logo"
+              src="/assets/goshala-logo.jpg"
+              alt="जय भोले गौशाला समिति लोगो"
+            />
+            <div class="hero-org-text">
+              <span id="privacyPortalBadge" class="hero-badge">आधिकारिक गोपनीयता नीति • Official Privacy Policy</span>
+              <h1 id="privacyHeroTitle">जय भोले गौशाला समिति — गोपनीयता नीति</h1>
+              <p id="privacyHeroSub" class="hero-slogan-main">Android ऐप और वेब पोर्टल में डेटा संग्रह, उपयोग, सुरक्षा और गोपनीयता की संपूर्ण जानकारी।</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="pvc-ribbon">
+          <span class="verified-pill">
+            <span class="verified-dot" aria-hidden="true"></span>
+            <span id="privacyTrustPill">Jay Bhole Gosala Samiti • Google Firebase (gen-lang-client-0821187064)</span>
+          </span>
+          <span id="privacyUrlChip" class="sponsor-pill">https://gen-lang-client-0821187064.web.app/privacy-policy</span>
+        </div>
+
+        <div class="privacy-body">
+          <div class="privacy-lang-bar no-print">
+            <span id="privacyLangHint" class="donate-notice-text">भाषा चुनें (Choose Language): ऊपर या यहाँ से हिन्दी और English दोनों में नीति पढ़ें।</span>
+            <div class="lang-toggle" role="group" aria-label="Privacy Policy Language Switch">
+              <button id="privacyLangHiBtn" type="button" class="lang-btn active">हिन्दी</button>
+              <button id="privacyLangEnBtn" type="button" class="lang-btn">English</button>
+            </div>
+          </div>
+
+          <!-- HINDI PRIVACY POLICY -->
+          <div id="privacyContentHi" class="privacy-section-grid" lang="hi">
+            <article class="privacy-section-card full-span">
+              <h2>1. परिचय एवं कार्यक्षेत्र</h2>
+              <p>यह गोपनीयता नीति <strong>जय भोले गौशाला समिति (Jay Bhole Gosala Samiti)</strong> — <strong>पंजीयन क्रमांक: 2404</strong>, <strong>पंजीयन दिनांक: 21/04/2022</strong> — के आधिकारिक Android ऐप एवं वेब पोर्टल (<code>https://gen-lang-client-0821187064.web.app</code>) पर लागू होती है। इस प्रणाली का उपयोग गौशाला में पंजीकृत गौवंश की डिजिटल पहचान (QR कोड), पशु चिकित्सा एवं चारा प्रबंधन, कर्मचारी कार्य संचालन, AI सहायता तथा पारदर्शी ऑनलाइन दान अभिलेखों के लिए किया जाता है।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>2. Firebase Authentication और Google Sign-In</h2>
+              <p>ऐप व वेब दान पोर्टल में लॉगिन और भूमिका-आधारित पहुँच (<strong>PUBLIC</strong>, <strong>STAFF</strong>, <strong>ADMIN</strong>) के लिए Firebase Authentication का उपयोग होता है। इसमें Android पर Google Sign-In (Credential Manager) और ईमेल/पासवर्ड साइन-इन, तथा वेब पर Google Sign-In शामिल हैं। साइन-इन करने पर आपका Firebase UID, नाम, ईमेल, प्रोफ़ाइल फोटो URL (यदि उपलब्ध हो), भाषा प्राथमिकता और भूमिका Firestore के <code>/users/{uid}</code> दस्तावेज़ में सुरक्षित सहेजी जाती है।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>3. Cloud Firestore और Firebase Storage</h2>
+              <p>ऐप और वेबसाइट का डेटा Google Firebase प्रोजेक्ट <code>gen-lang-client-0821187064</code> के Cloud Firestore और Firebase Storage (<code>gen-lang-client-0821187064.firebasestorage.app</code>) में सहेजा जाता है। इसमें उपयोगकर्ता प्रोफ़ाइल, गायों के रिकॉर्ड व स्वास्थ्य इतिहास (<code>cattle</code>, <code>cattlePhotos</code>), कर्मचारी संचालन (<code>staffAccounts</code>, <code>staffOperations</code>), सूचनाएं, गौ-सेवा गोद आवेदन (<code>sponsorships</code>), उत्पाद ऑर्डर तथा अपलोड की गई छवियां (<code>cattle_photos/</code>, <code>payment_qr/</code>, <code>product_photos/</code>, <code>notification_photos/</code>) शामिल हैं।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>4. गायों की फोटो और QR Code गोपनीयता</h2>
+              <p>प्रत्येक गाय के टैग या पहचान पत्र का QR कोड <code>https://gen-lang-client-0821187064.web.app/cattle/&lt;ANIMAL_CODE&gt;</code> पर खुलता है। केवल एडमिन द्वारा सार्वजनिक प्रदर्शन के लिए स्वीकृत (<code>publicApproved == true</code>) गायों की फोटो, नस्ल, स्वास्थ्य व चारा सारांश (<code>publicCattleCards</code>) ही QR स्कैन पर सार्वजनिक दिखता है। आंतरिक प्रशासनिक विवरण, निजी कर्मचारी जानकारी और अस्वीकृत रिकॉर्ड सार्वजनिक रूप से उपलब्ध नहीं होते।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>5. दान और भुगतान (UPI / Razorpay / Cash)</h2>
+              <p>दान, गोद सहायता या उत्पाद ऑर्डर दर्ज करते समय दानदाता का नाम (या 'गुप्त दान' विकल्प चुनने पर रसीद पर नाम गोपनीय रहता है), मोबाइल नंबर, वैकल्पिक ईमेल/शहर, राशि, उद्देश्य, भुगतान माध्यम (UPI / RAZORPAY / CASH) और UTR / ऑर्डर संदर्भ सहेजा जाता है। ऑनलाइन भुगतान व ऑर्डर सत्यापन Firebase Cloud Functions के माध्यम से सर्वर पर होता है। हम कभी भी आपके बैंक पासवर्ड, कार्ड नंबर, CVV या UPI PIN संग्रहीत नहीं करते। डिजिटल रसीद केवल सर्वर पर भुगतान स्थिति <code>VERIFIED_SUCCESS</code> होने के बाद ही सक्रिय होती है।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>6. AI Gemini सहायक और App Check</h2>
+              <p>ऐप के AI पशु-स्वास्थ्य एवं गौशाला सहायक में प्रश्न, लक्षण या वैकल्पिक रूप से गाय की फोटो साझा करने पर यह जानकारी Firebase AI Logic (Gemini) को भेजी जाती है। अनधिकृत उपयोग रोकने के लिए यह सुविधा Firebase App Check (Android रिलीज़ बिल्ड में Play Integrity तथा वेब पर reCAPTCHA Enterprise) द्वारा सुरक्षित रहती है। अधिकृत कर्मचारी आवश्यक रिपोर्ट को Firestore (<code>aiVetReports</code>) में सहेज सकते हैं।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>7. माइक्रोफ़ोन (Microphone / RECORD_AUDIO)</h2>
+              <p>AI सहायक में बोलकर प्रश्न लिखने (वॉइस इनपुट) के समय आपसे रनटाइम पर <code>RECORD_AUDIO</code> अनुमति मांगी जाती है। Android का <code>SpeechRecognizer</code> आपकी आवाज़ को टेक्स्ट में बदलता है। आपकी कच्ची ऑडियो रिकॉर्डिंग को Firebase सर्वर पर अपलोड या संग्रहीत नहीं किया जाता है।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>8. कैमरा (Camera) एवं फोटो चयन</h2>
+              <p>QR कोड स्कैन करने (CameraX / ML Kit) तथा गाय या सूचना की फोटो खींचने के लिए रनटाइम पर <code>CAMERA</code> अनुमति मांगी जाती है। कैमरे से खींची गई फोटो अस्थायी रूप से ऐप कैश (<code>FileProvider</code>) में बनती है और आपके अपलोड चुनने पर ही Storage में भेजी जाती है। गैलरी से फोटो चुनने के लिए बिना किसी स्टोरेज अनुमति वाला Android Photo Picker (<code>PickVisualMedia</code>) उपयोग किया जाता है — ऐप <code>READ_EXTERNAL_STORAGE</code> या <code>READ_MEDIA_*</code> अनुमति नहीं मांगता।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>9. सूचनाएं (Notifications) व स्थानीय डिवाइस स्टोरेज</h2>
+              <p>टीकाकरण, जांच और गौशाला अलर्ट के लिए <code>POST_NOTIFICATIONS</code> (Android 13+) एवं स्थानीय रिमाइंडर शेड्यूलिंग (<code>RECEIVE_BOOT_COMPLETED</code> / <code>AlarmManager</code>) उपयोग की जाती है। आपकी भाषा, थीम और रिमाइंडर सेटिंग्स केवल आपके डिवाइस पर Jetpack DataStore (<code>gosala_prefs</code>) व SharedPreferences (<code>gosala_reminder_store</code>) में सहेजी जाती हैं।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>10. Google AdMob विज्ञापन</h2>
+              <p>Android ऐप के डैशबोर्ड स्क्रीन पर बैनर विज्ञापन दिखाने के लिए Google Mobile Ads SDK (AdMob) का उपयोग किया गया है। Google AdMob विज्ञापन वितरण और धोखाधड़ी रोकथाम के लिए डिवाइस Advertising ID (<code>AD_ID</code>), नेटवर्क स्थिति व बुनियादी डायग्नोस्टिक डेटा संसाधित कर सकता है (जो Google की गोपनीयता नीति के अधीन है)। प्री-रिलीज़/टेस्टिंग संस्करणों में आधिकारिक Google Test Ad IDs उपयोग होते हैं; रिलीज़ संस्करण में कॉन्फ़िगर किए गए लाइव विज्ञापन प्रदर्शित होंगे।</p>
+            </article>
+
+            <article class="privacy-section-card full-span">
+              <h2>11. डेटा सुरक्षा एवं डेटा हटाने (Deletion) का अनुरोध</h2>
+              <p>क्लाउड डेटा Firebase प्रोजेक्ट <code>gen-lang-client-0821187064</code> पर Firebase Authentication, App Check और Firestore/Storage Security Rules के माध्यम से सुरक्षित रखा जाता है, जबकि स्थानीय सेटिंग्स आपके डिवाइस पर रहती हैं। वर्तमान में ऐप के अंदर स्वचालित 'Delete Account' बटन उपलब्ध नहीं है। यदि आप अपने खाते, दान विवरण या व्यक्तिगत डेटा की समीक्षा, सुधार या विलोपन (Deletion) का अनुरोध करना चाहते हैं, तो कृपया नीचे दिए गए आधिकारिक समिति संपर्क माध्यमों पर संपर्क करें।</p>
+            </article>
+
+            <div class="privacy-contact-box full-span">
+              <h2>12. आधिकारिक संपर्क और पंजीयन विवरण (Jay Bhole Gosala Samiti)</h2>
+              <ul class="privacy-contact-list">
+                <li><strong>संस्था का नाम:</strong> जय भोले गौशाला समिति (Jay Bhole Gosala Samiti)</li>
+                <li><strong>पंजीयन क्रमांक:</strong> 2404</li>
+                <li><strong>पंजीयन दिनांक:</strong> 21/04/2022</li>
+                <li><strong>आधिकारिक ईमेल:</strong> <a id="privacyEmailLinkHi" class="privacy-contact-link" href="mailto:jaybholegoshalasamiti0@gmail.com">jaybholegoshalasamiti0@gmail.com</a></li>
+                <li><strong>आधिकारिक मोबाइल:</strong> <a id="privacyPhoneLinkHi" class="privacy-contact-link" href="tel:8818846152">8818846152</a></li>
+                <li><strong>पता:</strong> ग्राम मेहदोरा, तहसील पोरसा, जिला मुरैना, मध्य प्रदेश, भारत।</li>
+                <li><strong>वेब गोपनीयता नीति:</strong> <code>https://gen-lang-client-0821187064.web.app/privacy-policy</code></li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- ENGLISH PRIVACY POLICY -->
+          <div id="privacyContentEn" class="privacy-section-grid hidden" lang="en">
+            <article class="privacy-section-card full-span">
+              <h2>1. Overview & Organization</h2>
+              <p>This Privacy Policy explains how <strong>Jay Bhole Gosala Samiti</strong> (जय भोले गौशाला समिति) — <strong>Registration No.: 2404</strong>, <strong>Registration Date: 21/04/2022</strong> — collects, uses, stores, and protects information across the Jay Bhole Gosala Android app and official web portal (<code>https://gen-lang-client-0821187064.web.app</code>), used for digital cattle QR profiles, veterinary care and fodder tracking, staff operations, AI assistance, and donation recordkeeping.</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>2. Firebase Authentication & Google Sign-In</h2>
+              <p>We use Firebase Authentication for account sign-in and role-based access control (<strong>PUBLIC</strong>, <strong>STAFF</strong>, <strong>ADMIN</strong>), supporting Google Sign-In (Android Credential Manager and web popup sign-in) and Email/Password authentication. Upon sign-in, your Firebase UID, display name, email address, profile photo URL (if available), language preference, and role are stored in Cloud Firestore under <code>/users/{uid}</code>.</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>3. Cloud Firestore & Firebase Storage</h2>
+              <p>Cloud records are stored in Google Firebase project <code>gen-lang-client-0821187064</code> using Cloud Firestore and Firebase Storage (<code>gen-lang-client-0821187064.firebasestorage.app</code>). This covers user profiles, cattle care/health/fodder records (<code>cattle</code>, <code>cattlePhotos</code>), staff operations (<code>staffAccounts</code>, <code>staffOperations</code>), notifications, sponsorship requests (<code>sponsorships</code>), product orders, and uploaded media (<code>cattle_photos/</code>, <code>payment_qr/</code>, <code>product_photos/</code>, <code>notification_photos/</code>).</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>4. Cattle Photos & Public QR Codes</h2>
+              <p>Each animal QR code links to <code>https://gen-lang-client-0821187064.web.app/cattle/&lt;ANIMAL_CODE&gt;</code>. Only records explicitly marked <code>publicApproved == true</code> (<code>publicCattleCards</code>) are publicly visible when a QR code is scanned. Private internal staff records, admin notes, and unapproved cattle profiles are excluded from public views.</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>5. Donations & Payments (UPI / Razorpay / Cash)</h2>
+              <p>Donation, sponsorship, and product request workflows collect donor/applicant name (or hide donor identity on receipts when Anonymous Donation is checked), mobile number, optional email/city, amount, purpose, payment mode (UPI / RAZORPAY / CASH), and UTR/payment order references. Online payment verification executes server-side via Firebase Cloud Functions. The app never stores card numbers, CVV, bank passwords, or UPI PINs. Receipts unlock strictly after verified payment status (<code>VERIFIED_SUCCESS</code>).</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>6. AI Gemini Assistant & App Check</h2>
+              <p>When you submit questions, cattle symptoms, or optional cow photos in the AI Assistant, that input is sent to Firebase AI Logic (Gemini), protected by Firebase App Check (Play Integrity on Android release builds and reCAPTCHA Enterprise on web) to prevent abuse. Authorized staff may save generated veterinary guidance in Firestore (<code>aiVetReports</code>).</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>7. Microphone Permission (RECORD_AUDIO)</h2>
+              <p><code>RECORD_AUDIO</code> runtime permission is requested only when you tap voice input inside the AI Assistant. Spoken words are transcribed into text via Android <code>SpeechRecognizer</code>. Raw voice audio files are NOT uploaded to or stored on Firebase servers.</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>8. Camera Permission & Photo Picker</h2>
+              <p><code>CAMERA</code> runtime permission is requested only for QR scanning (CameraX / ML Kit) and capturing cattle or notice photos (temporarily staged in app cache via <code>FileProvider</code> before user-confirmed upload). Gallery selection uses Android's zero-permission Photo Picker (<code>PickVisualMedia</code>); the app does not request <code>READ_EXTERNAL_STORAGE</code>, <code>READ_MEDIA_IMAGES</code>, or <code>READ_MEDIA_VIDEO</code>.</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>9. Notifications & Local Device Preferences</h2>
+              <p><code>POST_NOTIFICATIONS</code> (Android 13+) and local reminder scheduling (<code>RECEIVE_BOOT_COMPLETED</code> / <code>AlarmManager</code>) support vaccination and care alerts. Language, theme, and reminder settings are saved locally on your device in Jetpack DataStore (<code>gosala_prefs</code>) and <code>SharedPreferences</code> (<code>gosala_reminder_store</code>).</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>10. Google AdMob Advertising</h2>
+              <p>Dashboard screens include banner ads powered by the Google Mobile Ads SDK (AdMob). AdMob may process the device Advertising ID (<code>AD_ID</code>), network metadata, and ad interaction signals in accordance with Google's Privacy Policy. Pre-release/test builds use official Google Test Ad IDs; production builds use live AdMob units.</p>
+            </article>
+
+            <article class="privacy-section-card full-span">
+              <h2>11. Data Storage, Security & Deletion Requests</h2>
+              <p>Cloud records are stored on Google Firebase project <code>gen-lang-client-0821187064</code> protected by Firebase Authentication, App Check, and Firestore/Storage Security Rules, while UI preferences reside locally on your device. An automated in-app self-service "Delete Account" button is not yet implemented. To request access, correction, or deletion of your account or personal data, please contact Jay Bhole Gosala Samiti using the official details below.</p>
+            </article>
+
+            <div class="privacy-contact-box full-span">
+              <h2>12. Official Contact & Registration Details (Jay Bhole Gosala Samiti)</h2>
+              <ul class="privacy-contact-list">
+                <li><strong>Organization:</strong> Jay Bhole Gosala Samiti (जय भोले गौशाला समिति)</li>
+                <li><strong>Registration Number:</strong> 2404</li>
+                <li><strong>Registration Date:</strong> 21/04/2022</li>
+                <li><strong>Official Email:</strong> <a id="privacyEmailLinkEn" class="privacy-contact-link" href="mailto:jaybholegoshalasamiti0@gmail.com">jaybholegoshalasamiti0@gmail.com</a></li>
+                <li><strong>Official Mobile:</strong> <a id="privacyPhoneLinkEn" class="privacy-contact-link" href="tel:8818846152">8818846152</a></li>
+                <li><strong>Address:</strong> Village Mehdora, Tehsil Porsa, District Morena, Madhya Pradesh, India. (ग्राम मेहदोरा, तहसील पोरसा, जिला मुरैना, मध्य प्रदेश, भारत।)</li>
+                <li><strong>Web Policy URL:</strong> <code>https://gen-lang-client-0821187064.web.app/privacy-policy</code></li>
+              </ul>
             </div>
           </div>
         </div>

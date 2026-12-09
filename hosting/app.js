@@ -13,6 +13,7 @@
   var FIRESTORE_DATABASE_ID = 'ai-studio-android-5ee9bbf0-cdf7-4202-8155-b40c385da917';
   var FIREBASE_STORAGE_BUCKET = 'gen-lang-client-0821187064.firebasestorage.app';
   var PUBLIC_HOSTING_ORIGIN = 'https://gen-lang-client-0821187064.web.app';
+  var PRIVACY_POLICY_PATH = '/privacy-policy';
   var ANIMAL_CODE_REGEX = /^[A-Z0-9][A-Z0-9_-]{1,39}$/;
   var CATTLE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9_-]{1,127}$/;
 
@@ -582,7 +583,14 @@
       rcptLblAmount: 'राशि',
       rcptLblRef: 'Payment / Order ID',
       rcptPrintBtn: 'PDF / प्रिंट रसीद',
-      rcptWhatsappBtn: 'WhatsApp रसीद'
+      rcptWhatsappBtn: 'WhatsApp रसीद',
+      navPrivacyText: 'गोपनीयता नीति',
+      homePrivacyLinkText: 'गोपनीयता नीति (Privacy Policy)',
+      privacyPageTitle: 'गोपनीयता नीति | जय भोले गौशाला समिति',
+      privacyPortalBadge: 'आधिकारिक गोपनीयता नीति • Official Privacy Policy',
+      privacyHeroTitle: 'जय भोले गौशाला समिति — गोपनीयता नीति',
+      privacyHeroSub: 'Android ऐप और वेब पोर्टल में डेटा संग्रह, उपयोग, सुरक्षा और गोपनीयता की संपूर्ण जानकारी।',
+      privacyLangHint: 'भाषा चुनें (Choose Language): ऊपर या यहाँ से हिन्दी और English दोनों में नीति पढ़ें।'
     },
     en: {
       homePageTitle: 'Jay Bhole Gosala Samiti | Official Digital Portal',
@@ -765,7 +773,14 @@
       rcptLblAmount: 'Amount',
       rcptLblRef: 'Payment / Order ID',
       rcptPrintBtn: 'PDF / Print Receipt',
-      rcptWhatsappBtn: 'WhatsApp Receipt'
+      rcptWhatsappBtn: 'WhatsApp Receipt',
+      navPrivacyText: 'Privacy Policy',
+      homePrivacyLinkText: 'Privacy Policy (गोपनीयता नीति)',
+      privacyPageTitle: 'Privacy Policy | Jay Bhole Gosala Samiti',
+      privacyPortalBadge: 'Official Privacy Policy • आधिकारिक गोपनीयता नीति',
+      privacyHeroTitle: 'Jay Bhole Gosala Samiti — Privacy Policy',
+      privacyHeroSub: 'Complete disclosure of data collection, usage, security, and privacy across our Android app and web portal.',
+      privacyLangHint: 'Choose Language (भाषा चुनें): Read this policy in Hindi or English below.'
     }
   };
 
@@ -831,6 +846,10 @@
 
     if (/^\/donate(\/)?$/i.test(path)) {
       return { view: 'donate', animalCode: null, cattleId: null };
+    }
+
+    if (/^\/privacy(-policy)?(\/)?$/i.test(path)) {
+      return { view: 'privacy', animalCode: null, cattleId: null };
     }
 
     if (/^\/cattle(\/|$)/i.test(path)) {
@@ -1707,6 +1726,7 @@
     FIRESTORE_DATABASE_ID: FIRESTORE_DATABASE_ID,
     FIREBASE_STORAGE_BUCKET: FIREBASE_STORAGE_BUCKET,
     PUBLIC_HOSTING_ORIGIN: PUBLIC_HOSTING_ORIGIN,
+    PRIVACY_POLICY_PATH: PRIVACY_POLICY_PATH,
     WEB_APP_CHECK_CONFIG: WEB_APP_CHECK_CONFIG,
     DONATION_PRESET_AMOUNTS: DONATION_PRESET_AMOUNTS,
     DONATION_UI_PRESET_AMOUNTS: DONATION_UI_PRESET_AMOUNTS,
@@ -2282,9 +2302,23 @@
     }
   }
 
+  function renderPrivacyPage(dict) {
+    document.title = dict.privacyPageTitle;
+    if (el('privacyPortalBadge')) setText('privacyPortalBadge', dict.privacyPortalBadge);
+    if (el('privacyHeroTitle')) setText('privacyHeroTitle', dict.privacyHeroTitle);
+    if (el('privacyHeroSub')) setText('privacyHeroSub', dict.privacyHeroSub);
+    if (el('privacyLangHint')) setText('privacyLangHint', dict.privacyLangHint);
+    var isEn = state.lang === 'en';
+    if (el('privacyLangHiBtn')) el('privacyLangHiBtn').classList.toggle('active', !isEn);
+    if (el('privacyLangEnBtn')) el('privacyLangEnBtn').classList.toggle('active', isEn);
+    if (el('privacyContentHi')) el('privacyContentHi').classList.toggle('hidden', isEn);
+    if (el('privacyContentEn')) el('privacyContentEn').classList.toggle('hidden', !isEn);
+  }
+
   function hideAllViews() {
     el('homeDashboard').classList.add('hidden');
     if (el('donateSection')) el('donateSection').classList.add('hidden');
+    if (el('privacySection')) el('privacySection').classList.add('hidden');
     el('loadingState').classList.add('hidden');
     el('errorState').classList.add('hidden');
     el('cowCard').classList.add('hidden');
@@ -2302,6 +2336,8 @@
 
     setText('toolbarBrand', dict.toolbarBrand);
     setText('navDonateText', dict.navDonateText);
+    if (el('navPrivacyText')) setText('navPrivacyText', dict.navPrivacyText);
+    if (el('homePrivacyLink')) setText('homePrivacyLink', dict.homePrivacyLinkText);
     setText('homeDonateCtaText', dict.homeDonateCtaText);
     setText('backHomeNavText', dict.backHomeNav);
     setText('offlineBannerText', dict.offlineBanner);
@@ -2326,6 +2362,13 @@
     if (state.routeView === 'donate') {
       renderDonatePage(dict);
       if (el('donateSection')) el('donateSection').classList.remove('hidden');
+      return;
+    }
+
+    // 1c. Privacy Policy Route (/privacy-policy or /privacy)
+    if (state.routeView === 'privacy') {
+      renderPrivacyPage(dict);
+      if (el('privacySection')) el('privacySection').classList.remove('hidden');
       return;
     }
 
@@ -2581,6 +2624,12 @@
       return;
     }
 
+    if (resolved.view === 'privacy') {
+      state.errorKind = null;
+      renderUI();
+      return;
+    }
+
     if (resolved.view === 'invalid_qr') {
       state.errorKind = 'invalid';
       renderUI();
@@ -2615,6 +2664,30 @@
       el('navDonateBtn').addEventListener('click', function (evt) {
         evt.preventDefault();
         navigateTo('/donate');
+      });
+    }
+    if (el('navPrivacyBtn')) {
+      el('navPrivacyBtn').addEventListener('click', function (evt) {
+        evt.preventDefault();
+        navigateTo(PRIVACY_POLICY_PATH);
+      });
+    }
+    if (el('homePrivacyLink')) {
+      el('homePrivacyLink').addEventListener('click', function (evt) {
+        evt.preventDefault();
+        navigateTo(PRIVACY_POLICY_PATH);
+      });
+    }
+    if (el('privacyLangHiBtn')) {
+      el('privacyLangHiBtn').addEventListener('click', function () {
+        state.lang = 'hi';
+        renderUI();
+      });
+    }
+    if (el('privacyLangEnBtn')) {
+      el('privacyLangEnBtn').addEventListener('click', function () {
+        state.lang = 'en';
+        renderUI();
       });
     }
     if (el('homeDonateCtaBtn')) {

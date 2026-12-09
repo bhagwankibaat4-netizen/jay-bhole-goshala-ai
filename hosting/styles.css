@@ -1732,4 +1732,123 @@ html, body {
   color: var(--ink-primary);
 }
 
+/* ========================================================= */
+/* PRIVACY POLICY PAGE & FOOTER LINKS                        */
+/* ========================================================= */
+.home-footer-privacy-link {
+  color: var(--forest-deep);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.home-footer-privacy-link:hover {
+  color: var(--saffron);
+}
+
+.privacy-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.privacy-body {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+@media (min-width: 720px) {
+  .privacy-body {
+    padding: 24px 28px;
+  }
+}
+
+.privacy-lang-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #f5fbf7;
+  border: 1px solid #c9e3d5;
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.privacy-section-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 720px) {
+  .privacy-section-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.privacy-section-card {
+  background: #fbfaf6;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.privacy-section-card.full-span {
+  grid-column: 1 / -1;
+}
+
+.privacy-section-card h2 {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--forest-deep);
+}
+
+.privacy-section-card p {
+  margin: 0;
+  font-size: 0.87rem;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+
+.privacy-contact-box {
+  background: var(--saffron-soft);
+  border: 1px solid rgba(217, 107, 24, 0.28);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.privacy-contact-box h2 {
+  margin: 0 0 8px 0;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--forest-deep);
+}
+
+.privacy-contact-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.88rem;
+  color: var(--ink-primary);
+}
+
+.privacy-contact-link {
+  color: var(--forest-deep);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.privacy-contact-link:hover {
+  color: var(--saffron);
+}
 

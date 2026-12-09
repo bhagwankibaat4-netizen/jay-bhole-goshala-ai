@@ -38,6 +38,8 @@ import com.example.core.str
 import com.example.data.model.LoginPortal
 import com.example.ui.components.GosalaAsyncResourceImage
 import com.example.ui.components.GosalaOfficialLogo
+import com.example.ui.components.PrivacyPolicyDialog
+import com.example.ui.components.PrivacyPolicyInfo
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.Golden
 import com.example.ui.theme.Saffron
@@ -78,6 +80,7 @@ fun AuthScreen(
     var isEmailBusy by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
     var successBanner by remember { mutableStateOf<String?>(null) }
+    var showPrivacyPolicy by remember { mutableStateOf(false) }
 
     val isAnyBusy = isGoogleLoading || isEmailBusy || isResolvingSession
 
@@ -452,8 +455,53 @@ fun AuthScreen(
                 }
             }
 
+            Spacer(Modifier.height(14.dp))
+
+            OutlinedButton(
+                onClick = { showPrivacyPolicy = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 540.dp)
+                    .minimumInteractiveComponentSize()
+                    .testTag("auth_privacy_policy_button"),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PrivacyTip,
+                    contentDescription = null,
+                    tint = ForestGreen,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = str(
+                        language,
+                        "गोपनीयता नीति (Privacy Policy) व डेटा उपयोग देखें",
+                        "View Privacy Policy & Data Usage"
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ForestGreen,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = PrivacyPolicyInfo.WEB_URL,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (showPrivacyPolicy) {
+        PrivacyPolicyDialog(
+            initialLanguage = language,
+            onDismiss = { showPrivacyPolicy = false }
+        )
     }
 }
 
