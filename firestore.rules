@@ -1055,10 +1055,16 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(productId);
     }
 
+    function isAdminOnlyDeletionAlert(notifId, data) {
+      return notifId.matches('^notif_del_esc_.*') ||
+             ('category' in data && data.category == 'ACCOUNT_DELETION_ALERT');
+    }
+
     match /notifications/{notifId} {
       allow get: if isSignedIn() && isValidId(notifId) && (
         isAdmin() ||
         (
+          !isAdminOnlyDeletionAlert(notifId, existing()) &&
           isPublishedNotification(existing()) && (
             existing().targetUid == request.auth.uid ||
             (isBroadcastNotification(existing()) && existing().targetRole in ['PUBLIC', 'ALL']) ||
@@ -1069,6 +1075,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (
         isAdmin() ||
         (
+          !('category' in resource.data && resource.data.category == 'ACCOUNT_DELETION_ALERT') &&
           isPublishedNotification(resource.data) && (
             resource.data.targetUid == request.auth.uid ||
             (isBroadcastNotification(resource.data) && resource.data.targetRole in ['PUBLIC', 'ALL']) ||
@@ -1079,6 +1086,7 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isValidId(notifId) &&
                        isValidNotification(incoming()) &&
+                       !isAdminOnlyDeletionAlert(notifId, incoming()) &&
                        (
                          isAdmin() ||
                          (
@@ -1093,6 +1101,8 @@ service cloud.firestore {
                        (
                          isAdmin() ||
                          (
+                           !isAdminOnlyDeletionAlert(notifId, existing()) &&
+                           !isAdminOnlyDeletionAlert(notifId, incoming()) &&
                            isPublishedNotification(existing()) && (
                              existing().targetUid == request.auth.uid ||
                              (isBroadcastNotification(existing()) && existing().targetRole in ['PUBLIC', 'ALL']) ||
@@ -1233,6 +1243,16 @@ service cloud.firestore {
                          (incoming().actorRole == 'PUBLIC' && !hasStaffDoc())
                        );
       allow update, delete: if false;
+    }
+
+    // Server-only Phase 1 Account Deletion Ledger & Concurrency Locks
+    // Strictly Admin-SDK only: no client SDK (Public, Staff, or Admin) may read or write these collections.
+    match /accountDeletionJobs/{jobId} {
+      allow read, write: if false;
+    }
+
+    match /accountDeletionLocks/{uid} {
+      allow read, write: if false;
     }
   }
 }

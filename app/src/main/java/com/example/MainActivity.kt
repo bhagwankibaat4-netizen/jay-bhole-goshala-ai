@@ -44,11 +44,16 @@ import com.example.data.model.PublicPaymentConfig
 import com.example.data.model.UserRole
 import com.example.data.model.UserSession
 import com.example.data.model.todayIsoDateString
+import com.example.data.repository.AccountAuthProviderKind
+import com.example.data.repository.AccountDeletionRepository
+import com.example.data.repository.AccountDeletionResult
 import com.example.data.repository.AuthSessionRepository
 import com.example.data.repository.GosalaRepository
 import com.example.data.repository.LiveStaffUpdate
 import com.example.data.repository.SessionResolution
+import com.example.ui.auth.AuthActionResult
 import com.example.ui.auth.AuthScreen
+import com.example.ui.auth.requestFreshGoogleIdTokenForReauth
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GosalaOfficialLogo
 import com.example.ui.components.GosalaTopBar
@@ -154,6 +159,7 @@ class MainActivity : ComponentActivity() {
             var activeSignInPortal by remember { mutableStateOf<LoginPortal?>(null) }
             var portalRejectionMsg by remember { mutableStateOf<String?>(null) }
             var rejectedAccountNote by remember { mutableStateOf<String?>(null) }
+            var accountDeletionBanner by remember { mutableStateOf<String?>(null) }
             var skipAutoSignIn by remember { mutableStateOf(false) }
 
             CompositionLocalProvider(LocalAppLanguage provides language) {
@@ -269,10 +275,44 @@ class MainActivity : ComponentActivity() {
                         activeSignInPortal = null
                         portalRejectionMsg = null
                         rejectedAccountNote = null
+                        accountDeletionBanner = null
                         sessionState = null
                         sessionError = null
                         NotificationReminderScheduler.cancelAllScheduledReminders(appContext)
                         scope.launch {
+                            activeBootstrap?.authRepo?.signOut(credentialManager)
+                            authNavController.redirectToLogin()
+                        }
+                    }
+
+                    val accountDeletionRepo = remember(activeBootstrap) {
+                        AccountDeletionRepository(Firebase.auth)
+                    }
+
+                    val wipeLocalDataOnAccountLocked: suspend (AccountDeletionResult) -> Unit = {
+                        prefs.clearAllForAccountDeletion()
+                        NotificationReminderScheduler.clearAllDataForAccountDeletion(appContext)
+                    }
+
+                    val finalizeAccountDeletionExit: (AccountDeletionResult) -> Unit = { res ->
+                        skipAutoSignIn = true
+                        activeSignInPortal = null
+                        portalRejectionMsg = null
+                        rejectedAccountNote = null
+                        accountDeletionBanner = when (res) {
+                            is AccountDeletionResult.Completed -> str(language, res.messageHi, res.messageEn) +
+                                if (res.jobId.isNotBlank()) " (${res.jobId})" else ""
+                            is AccountDeletionResult.PendingRetryable -> str(language, res.messageHi, res.messageEn) +
+                                if (res.jobId.isNotBlank()) " [${res.jobId}]" else ""
+                            is AccountDeletionResult.Escalated -> str(language, res.messageHi, res.messageEn) +
+                                if (res.jobId.isNotBlank()) " [${res.jobId}]" else ""
+                            else -> null
+                        }
+                        sessionState = null
+                        sessionError = null
+                        scope.launch {
+                            runCatching { prefs.clearAllForAccountDeletion() }
+                            NotificationReminderScheduler.clearAllDataForAccountDeletion(appContext)
                             activeBootstrap?.authRepo?.signOut(credentialManager)
                             authNavController.redirectToLogin()
                         }
@@ -327,6 +367,7 @@ class MainActivity : ComponentActivity() {
                                     selectedPortal = portal
                                     portalRejectionMsg = null
                                     rejectedAccountNote = null
+                                    accountDeletionBanner = null
                                 },
                                 sessionError = errorMsg,
                                 rejectedAccountNote = accountNote,
@@ -337,12 +378,15 @@ class MainActivity : ComponentActivity() {
                                     if (portal != null) {
                                         portalRejectionMsg = null
                                         rejectedAccountNote = null
+                                        accountDeletionBanner = null
                                     }
                                 },
                                 emailAuthGateway = activeBootstrap?.authRepo,
+                                externalSuccessBanner = accountDeletionBanner,
                                 onAuthSuccess = {
                                     portalRejectionMsg = null
                                     rejectedAccountNote = null
+                                    accountDeletionBanner = null
                                 }
                             )
                         },
@@ -399,7 +443,24 @@ class MainActivity : ComponentActivity() {
                                     onConsumeOpenNotificationId = { pendingOpenNotificationId.value = null },
                                     onSetLanguage = { lang -> scope.launch { prefs.setLanguage(lang) } },
                                     onSetThemeMode = { mode -> scope.launch { prefs.setThemeMode(mode) } },
-                                    onSignOut = handleSignOut
+                                    onSignOut = handleSignOut,
+                                    supportedAuthProviders = accountDeletionRepo.supportedProvidersForCurrentUser(),
+                                    onReauthWithPassword = { pwd -> accountDeletionRepo.reauthenticateWithPassword(pwd) },
+                                    onReauthWithGoogle = {
+                                        val tokenRes = requestFreshGoogleIdTokenForReauth(context, credentialManager, language)
+                                        tokenRes.fold(
+                                            onSuccess = { tok -> accountDeletionRepo.reauthenticateWithGoogleIdToken(tok) },
+                                            onFailure = { err ->
+                                                AuthActionResult.Failure(
+                                                    messageHi = err.localizedMessage ?: "Google पुनः सत्यापन पूरा नहीं हो सका।",
+                                                    messageEn = err.localizedMessage ?: "Google re-authentication failed."
+                                                )
+                                            }
+                                        )
+                                    },
+                                    onExecuteAccountDeletion = { accountDeletionRepo.deleteMyAccount(language) },
+                                    onImmediateLocalWipeOnAuthLock = wipeLocalDataOnAccountLocked,
+                                    onFinalizeExitToLogin = finalizeAccountDeletionExit
                                 )
                             }
                         },
@@ -418,7 +479,24 @@ class MainActivity : ComponentActivity() {
                                     onConsumeOpenNotificationId = { pendingOpenNotificationId.value = null },
                                     onSetLanguage = { lang -> scope.launch { prefs.setLanguage(lang) } },
                                     onSetThemeMode = { mode -> scope.launch { prefs.setThemeMode(mode) } },
-                                    onSignOut = handleSignOut
+                                    onSignOut = handleSignOut,
+                                    supportedAuthProviders = accountDeletionRepo.supportedProvidersForCurrentUser(),
+                                    onReauthWithPassword = { pwd -> accountDeletionRepo.reauthenticateWithPassword(pwd) },
+                                    onReauthWithGoogle = {
+                                        val tokenRes = requestFreshGoogleIdTokenForReauth(context, credentialManager, language)
+                                        tokenRes.fold(
+                                            onSuccess = { tok -> accountDeletionRepo.reauthenticateWithGoogleIdToken(tok) },
+                                            onFailure = { err ->
+                                                AuthActionResult.Failure(
+                                                    messageHi = err.localizedMessage ?: "Google पुनः सत्यापन पूरा नहीं हो सका।",
+                                                    messageEn = err.localizedMessage ?: "Google re-authentication failed."
+                                                )
+                                            }
+                                        )
+                                    },
+                                    onExecuteAccountDeletion = { accountDeletionRepo.deleteMyAccount(language) },
+                                    onImmediateLocalWipeOnAuthLock = wipeLocalDataOnAccountLocked,
+                                    onFinalizeExitToLogin = finalizeAccountDeletionExit
                                 )
                             }
                         },
@@ -437,7 +515,24 @@ class MainActivity : ComponentActivity() {
                                     onConsumeOpenNotificationId = { pendingOpenNotificationId.value = null },
                                     onSetLanguage = { lang -> scope.launch { prefs.setLanguage(lang) } },
                                     onSetThemeMode = { mode -> scope.launch { prefs.setThemeMode(mode) } },
-                                    onSignOut = handleSignOut
+                                    onSignOut = handleSignOut,
+                                    supportedAuthProviders = accountDeletionRepo.supportedProvidersForCurrentUser(),
+                                    onReauthWithPassword = { pwd -> accountDeletionRepo.reauthenticateWithPassword(pwd) },
+                                    onReauthWithGoogle = {
+                                        val tokenRes = requestFreshGoogleIdTokenForReauth(context, credentialManager, language)
+                                        tokenRes.fold(
+                                            onSuccess = { tok -> accountDeletionRepo.reauthenticateWithGoogleIdToken(tok) },
+                                            onFailure = { err ->
+                                                AuthActionResult.Failure(
+                                                    messageHi = err.localizedMessage ?: "Google पुनः सत्यापन पूरा नहीं हो सका।",
+                                                    messageEn = err.localizedMessage ?: "Google re-authentication failed."
+                                                )
+                                            }
+                                        )
+                                    },
+                                    onExecuteAccountDeletion = { accountDeletionRepo.deleteMyAccount(language) },
+                                    onImmediateLocalWipeOnAuthLock = wipeLocalDataOnAccountLocked,
+                                    onFinalizeExitToLogin = finalizeAccountDeletionExit
                                 )
                             }
                         }
@@ -469,7 +564,15 @@ private fun GosalaAuthenticatedShell(
     onConsumeOpenNotificationId: () -> Unit = {},
     onSetLanguage: (AppLanguage) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    supportedAuthProviders: Set<AccountAuthProviderKind> = emptySet(),
+    onReauthWithPassword: suspend (String) -> AuthActionResult = { AuthActionResult.Failure("", "") },
+    onReauthWithGoogle: suspend () -> AuthActionResult = { AuthActionResult.Failure("", "") },
+    onExecuteAccountDeletion: suspend () -> AccountDeletionResult = {
+        AccountDeletionResult.Failure(503, "SERVICE_UNAVAILABLE", "", "")
+    },
+    onImmediateLocalWipeOnAuthLock: suspend (AccountDeletionResult) -> Unit = {},
+    onFinalizeExitToLogin: (AccountDeletionResult) -> Unit = { onSignOut() }
 ) {
     val permSignature = remember(session.permissions) {
         session.permissions.entries
@@ -1300,7 +1403,13 @@ private fun GosalaAuthenticatedShell(
                             onSetLanguage = onSetLanguage,
                             onSetThemeMode = onSetThemeMode,
                             onOpenReports = { navController.navigate(Routes.REPORTS) { launchSingleTop = true } },
-                            onSignOut = onSignOut
+                            onSignOut = onSignOut,
+                            supportedAuthProviders = supportedAuthProviders,
+                            onReauthWithPassword = onReauthWithPassword,
+                            onReauthWithGoogle = onReauthWithGoogle,
+                            onExecuteAccountDeletion = onExecuteAccountDeletion,
+                            onImmediateLocalWipeOnAuthLock = onImmediateLocalWipeOnAuthLock,
+                            onFinalizeExitToLogin = onFinalizeExitToLogin
                         )
                     }
                 }

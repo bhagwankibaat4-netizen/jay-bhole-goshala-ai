@@ -14,6 +14,7 @@
   var FIREBASE_STORAGE_BUCKET = 'gen-lang-client-0821187064.firebasestorage.app';
   var PUBLIC_HOSTING_ORIGIN = 'https://gen-lang-client-0821187064.web.app';
   var PRIVACY_POLICY_PATH = '/privacy-policy';
+  var DELETE_ACCOUNT_PATH = '/delete-account';
   var ANIMAL_CODE_REGEX = /^[A-Z0-9][A-Z0-9_-]{1,39}$/;
   var CATTLE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9_-]{1,127}$/;
 
@@ -131,7 +132,11 @@
     user: null,
     authInstance: null,
     googleProvider: null,
+    emailAuthProvider: null,
     signInWithPopupFn: null,
+    signInWithEmailAndPasswordFn: null,
+    reauthenticateWithPopupFn: null,
+    reauthenticateWithCredentialFn: null,
     signOutFn: null,
     lastError: null
   };
@@ -141,7 +146,11 @@
       webAuthState.initialized = false;
       webAuthState.authInstance = null;
       webAuthState.googleProvider = null;
+      webAuthState.emailAuthProvider = null;
       webAuthState.signInWithPopupFn = null;
+      webAuthState.signInWithEmailAndPasswordFn = null;
+      webAuthState.reauthenticateWithPopupFn = null;
+      webAuthState.reauthenticateWithCredentialFn = null;
       webAuthState.signOutFn = null;
       webAuthState.user = null;
       return { initialized: false };
@@ -149,11 +158,45 @@
     webAuthState.initialized = true;
     webAuthState.authInstance = authSdk.auth;
     webAuthState.googleProvider = authSdk.googleProvider || null;
+    webAuthState.emailAuthProvider = authSdk.emailAuthProvider || null;
     webAuthState.signInWithPopupFn = typeof authSdk.signInWithPopup === 'function' ? authSdk.signInWithPopup : null;
+    webAuthState.signInWithEmailAndPasswordFn = typeof authSdk.signInWithEmailAndPassword === 'function' ? authSdk.signInWithEmailAndPassword : null;
+    webAuthState.reauthenticateWithPopupFn = typeof authSdk.reauthenticateWithPopup === 'function' ? authSdk.reauthenticateWithPopup : null;
+    webAuthState.reauthenticateWithCredentialFn = typeof authSdk.reauthenticateWithCredential === 'function' ? authSdk.reauthenticateWithCredential : null;
     webAuthState.signOutFn = typeof authSdk.signOut === 'function' ? authSdk.signOut : null;
     webAuthState.user = authSdk.auth.currentUser || null;
     webAuthState.lastError = null;
     return { initialized: true, user: webAuthState.user };
+  }
+
+  function resolveWebAuthProviderKind(authUser) {
+    if (!authUser || !Array.isArray(authUser.providerData)) return 'unsupported';
+    var hasGoogle = false;
+    var hasPassword = false;
+    for (var i = 0; i < authUser.providerData.length; i++) {
+      var pid = String((authUser.providerData[i] && authUser.providerData[i].providerId) || '').trim();
+      if (pid === 'google.com') hasGoogle = true;
+      if (pid === 'password') hasPassword = true;
+    }
+    if (hasPassword && !hasGoogle) return 'password';
+    if (hasGoogle && !hasPassword) return 'google.com';
+    if (hasPassword && hasGoogle) return 'both';
+    return 'unsupported';
+  }
+
+  async function checkWebUserIsAdmin(authUser) {
+    if (!authUser || !authUser.uid) return false;
+    try {
+      if (typeof authUser.getIdTokenResult === 'function') {
+        var res = await authUser.getIdTokenResult(false);
+        var claims = (res && res.claims) || {};
+        if (claims.admin === true || String(claims.role || '').toUpperCase() === 'ADMIN') {
+          return true;
+        }
+      }
+    } catch (_) {}
+    var email = String(authUser.email || '').trim().toLowerCase();
+    return email === 'bhagwankibaat4@gmail.com';
   }
 
   async function getWebAuthIdToken(forceRefresh) {
@@ -586,6 +629,41 @@
       rcptWhatsappBtn: 'WhatsApp रसीद',
       navPrivacyText: 'गोपनीयता नीति',
       homePrivacyLinkText: 'गोपनीयता नीति (Privacy Policy)',
+      navDeleteAccountText: 'खाता हटाएँ',
+      homeDeleteAccountLinkText: 'खाता हटाएँ (Delete Account)',
+      delPageTitle: 'मेरा खाता हटाएँ | जय भोले गौशाला समिति',
+      delPortalBadge: 'सुरक्षित खाता विलोपन • Secure Account Deletion',
+      delHeroTitle: 'जय भोले गौशाला समिति — मेरा खाता हटाएँ',
+      delHeroSub: 'बिना Android ऐप इंस्टॉल किए सीधे इस वेब पेज से अपना PUBLIC या STAFF खाता सुरक्षित रूप से हटाएँ।',
+      delTrustPill: 'Firebase Auth + App Check पुनः सत्यापन आवश्यक',
+      delDeletedHeading: 'क्या स्थायी रूप से हटाया जाएगा',
+      delPreservedHeading: 'क्या सुरक्षित रखा जाएगा',
+      delPhaseNotice: 'चरण 1 नियम: केवल PUBLIC और STAFF उपयोगकर्ता ही स्वयं खाता हटा सकते हैं। ADMIN खातों का विलोपन व स्वामित्व हस्तांतरण सुरक्षा कारणों से अभी उपलब्ध नहीं है।',
+      delSignedOutTitle: '1. अपने खाते में साइन-इन करें',
+      delSignedOutDesc: 'खाता हटाने के लिए कृपया उसी Google या ईमेल/पासवर्ड खाते से साइन-इन करें जिसे आप हटाना चाहते हैं।',
+      delGoogleSignInBtn: 'Google से साइन-इन करें',
+      delOrDividerText: 'या ईमेल व पासवर्ड से लॉगिन करें',
+      delEmailLabel: 'ईमेल पता *',
+      delPasswordLabel: 'पासवर्ड *',
+      delEmailSignInBtn: 'ईमेल और पासवर्ड से साइन-इन करें',
+      delUserBadgeTitle: 'सक्रिय खाता',
+      delSignOutBtn: 'साइन-आउट',
+      delAdminBlockedTitle: 'ADMIN खाता विलोपन चरण 1 में बंद है',
+      delAdminBlockedBody: 'प्रशासक (ADMIN) खातों को हटाना और स्वामित्व हस्तांतरण सुरक्षा कारणों से चरण 1 में अनुमत नहीं है। केवल PUBLIC और STAFF खाते स्वयं हटाए जा सकते हैं।',
+      delReauthHeading: '2. ताज़ा पुनः सत्यापन (Fresh Re-authentication)',
+      delReauthDesc: 'सुरक्षा के लिए अंतिम विलोपन से ठीक पहले अपनी पहचान दोबारा सत्यापित करें (लॉगिन आयु 5 मिनट से कम होनी चाहिए)।',
+      delReauthVerifiedText: 'पहचान अभी पुनः सत्यापित हो गई ✓ — नीचे अंतिम पुष्टि करें।',
+      delReauthPasswordLabel: 'वर्तमान पासवर्ड दोबारा दर्ज करें *',
+      delReauthPasswordBtn: 'पासवर्ड पुनः सत्यापित करें',
+      delReauthGoogleBtn: 'Google से अभी पुनः सत्यापन करें',
+      delConfirmWarningTitle: '3. अंतिम चेतावनी — यह कार्रवाई वापस नहीं ली जा सकती',
+      delConfirmWarningBody: 'बटन दबाने पर आपका Firebase खाता और व्यक्तिगत प्रोफ़ाइल हमेशा के लिए हटा दिए जाएंगे। पुराने दान, रसीदें, भुगतान व गौवंश रिकॉर्ड सुरक्षित रहेंगे।',
+      delConfirmCheckLabel: 'मैं समझता/समझती हूँ कि मेरा खाता स्थायी रूप से हटा दिया जाएगा।',
+      delExecuteBtn: 'हाँ, मेरा खाता स्थायी रूप से हटाएँ',
+      delDeletingText: 'खाता हटाया जा रहा है...',
+      delRetryBtn: 'पुनः प्रयास करें',
+      delResetFlowBtn: 'दूसरे खाते से लॉगिन करें',
+      delOutcomeHomeBtn: 'होम डैशबोर्ड पर जाएं',
       privacyPageTitle: 'गोपनीयता नीति | जय भोले गौशाला समिति',
       privacyPortalBadge: 'आधिकारिक गोपनीयता नीति • Official Privacy Policy',
       privacyHeroTitle: 'जय भोले गौशाला समिति — गोपनीयता नीति',
@@ -776,6 +854,41 @@
       rcptWhatsappBtn: 'WhatsApp Receipt',
       navPrivacyText: 'Privacy Policy',
       homePrivacyLinkText: 'Privacy Policy (गोपनीयता नीति)',
+      navDeleteAccountText: 'Delete Account',
+      homeDeleteAccountLinkText: 'Delete Account (खाता हटाएँ)',
+      delPageTitle: 'Delete My Account | Jay Bhole Gosala Samiti',
+      delPortalBadge: 'Secure Account Deletion • सुरक्षित खाता विलोपन',
+      delHeroTitle: 'Jay Bhole Gosala Samiti — Delete My Account',
+      delHeroSub: 'Permanently delete your PUBLIC or STAFF account directly from this standalone web page without needing the Android app.',
+      delTrustPill: 'Firebase Auth + App Check Re-authentication Required',
+      delDeletedHeading: 'What Will Be Permanently Deleted',
+      delPreservedHeading: 'What Will Stay Preserved',
+      delPhaseNotice: 'Phase 1 Rule: Self-service account deletion is enabled for PUBLIC and STAFF accounts only. ADMIN deletion and ownership transfer are disabled in Phase 1.',
+      delSignedOutTitle: '1. Sign In to Your Account',
+      delSignedOutDesc: 'Sign in using the same Google or Email/Password account you wish to permanently delete.',
+      delGoogleSignInBtn: 'Sign in with Google',
+      delOrDividerText: 'or sign in with Email & Password',
+      delEmailLabel: 'Email Address *',
+      delPasswordLabel: 'Password *',
+      delEmailSignInBtn: 'Sign In with Email & Password',
+      delUserBadgeTitle: 'Signed-In Account',
+      delSignOutBtn: 'Sign Out',
+      delAdminBlockedTitle: 'ADMIN Account Deletion Unavailable in Phase 1',
+      delAdminBlockedBody: 'Self-service ADMIN account deletion and ownership transfer are deferred in Phase 1 for safety. Only PUBLIC and STAFF accounts may be self-deleted.',
+      delReauthHeading: '2. Fresh Re-authentication Required',
+      delReauthDesc: 'For your protection, freshly verify your identity right before deleting your account (session age must be under 5 minutes).',
+      delReauthVerifiedText: 'Identity freshly re-verified ✓ — review and confirm below.',
+      delReauthPasswordLabel: 'Re-enter Current Password *',
+      delReauthPasswordBtn: 'Re-verify Password',
+      delReauthGoogleBtn: 'Re-authenticate Now with Google',
+      delConfirmWarningTitle: '3. Final Warning — This Cannot Be Undone',
+      delConfirmWarningBody: 'Confirming permanently deletes your Firebase login and personal profile. Existing donations, receipts, payments, and cattle records remain preserved.',
+      delConfirmCheckLabel: 'I understand my account will be permanently deleted.',
+      delExecuteBtn: 'Yes, Permanently Delete My Account',
+      delDeletingText: 'Deleting account...',
+      delRetryBtn: 'Retry Deletion',
+      delResetFlowBtn: 'Sign In to Another Account',
+      delOutcomeHomeBtn: 'Go to Home Dashboard',
       privacyPageTitle: 'Privacy Policy | Jay Bhole Gosala Samiti',
       privacyPortalBadge: 'Official Privacy Policy • आधिकारिक गोपनीयता नीति',
       privacyHeroTitle: 'Jay Bhole Gosala Samiti — Privacy Policy',
@@ -850,6 +963,10 @@
 
     if (/^\/privacy(-policy)?(\/)?$/i.test(path)) {
       return { view: 'privacy', animalCode: null, cattleId: null };
+    }
+
+    if (/^\/delete-account(\/)?$/i.test(path)) {
+      return { view: 'delete_account', animalCode: null, cattleId: null };
     }
 
     if (/^\/cattle(\/|$)/i.test(path)) {
@@ -1720,6 +1837,247 @@
     };
   }
 
+  function classifyDeleteAccountOutcome(status, data, lang) {
+    var d = data || {};
+    var code = String(d.code || d.error || '').trim().toUpperCase();
+    var jobStatus = String(d.status || '').trim().toUpperCase();
+    var jobId = String(d.jobId || '').trim();
+    var isEn = lang === 'en';
+    var msgHi = String(d.messageHi || d.message || '').trim();
+    var msgEn = String(d.messageEn || d.message || '').trim();
+
+    if (status >= 200 && status < 300 && (d.ok === true || jobStatus === 'COMPLETED') && jobStatus !== 'FAILED_RETRYABLE') {
+      return {
+        ok: true,
+        status: status,
+        code: code || 'COMPLETED',
+        outcomeKind: 'completed',
+        shouldSignOut: true,
+        jobId: jobId,
+        nextRetryAtMs: null,
+        messageHi: msgHi || 'आपका खाता सफलतापूर्वक हटा दिया गया है।',
+        messageEn: msgEn || 'Your account has been permanently deleted.',
+        message: isEn ? (msgEn || 'Your account has been permanently deleted.') : (msgHi || 'आपका खाता सफलतापूर्वक हटा दिया गया है।')
+      };
+    }
+
+    if (status === 202 || jobStatus === 'FAILED_RETRYABLE') {
+      return {
+        ok: false,
+        status: status || 202,
+        code: code || 'FAILED_RETRYABLE',
+        outcomeKind: 'pending_retryable',
+        shouldSignOut: true,
+        jobId: jobId,
+        nextRetryAtMs: d.nextRetryAtMs ? Number(d.nextRetryAtMs) : null,
+        messageHi: msgHi || 'आपका खाता लॉक कर दिया गया है। शेष क्लाउड सफाई सर्वर द्वारा लगभग ~15 मिनट में स्वतः पूरी की जाएगी — कृपया दोबारा लॉगिन न करें।',
+        messageEn: msgEn || 'Your account is locked. Remaining cleanup will finish automatically on the server (~15 min retry) — please do not sign back in.',
+        message: isEn
+          ? (msgEn || 'Your account is locked. Remaining cleanup will finish automatically on the server (~15 min retry).')
+          : (msgHi || 'आपका खाता लॉक कर दिया गया है। शेष क्लाउड सफाई लगभग ~15 मिनट में स्वतः पूरी होगी।')
+      };
+    }
+
+    if (code === 'ADMIN_DELETION_DEFERRED') {
+      return {
+        ok: false,
+        status: status || 403,
+        code: code,
+        outcomeKind: 'admin_deferred',
+        shouldSignOut: false,
+        jobId: '',
+        nextRetryAtMs: null,
+        messageHi: msgHi || 'प्रशासक (ADMIN) खाता हटाना व स्वामित्व हस्तांतरण चरण 1 में उपलब्ध नहीं है।',
+        messageEn: msgEn || 'Admin account deletion and ownership transfer are not available in Phase 1.',
+        message: isEn ? (msgEn || 'Admin account deletion is not available in Phase 1.') : (msgHi || 'प्रशासक खाता विलोपन चरण 1 में उपलब्ध नहीं है।')
+      };
+    }
+
+    if (code === 'REAUTH_REQUIRED' || code === 'REAUTH_PROVIDER_UNSUPPORTED') {
+      return {
+        ok: false,
+        status: status || 403,
+        code: code,
+        outcomeKind: 'reauth_required',
+        shouldSignOut: false,
+        jobId: '',
+        nextRetryAtMs: null,
+        messageHi: msgHi || 'सुरक्षा के लिए कृपया Google या अपने वर्तमान पासवर्ड से अभी अपनी पहचान पुनः सत्यापित करें।',
+        messageEn: msgEn || 'For security, please freshly re-authenticate with Google or your current password.',
+        message: isEn ? (msgEn || 'Fresh re-authentication is required.') : (msgHi || 'कृपया अपनी पहचान अभी पुनः सत्यापित करें।')
+      };
+    }
+
+    if (code === 'DELETION_IN_PROGRESS') {
+      return {
+        ok: false,
+        status: status || 409,
+        code: code,
+        outcomeKind: 'in_progress',
+        shouldSignOut: false,
+        jobId: jobId,
+        nextRetryAtMs: null,
+        messageHi: msgHi || 'इस खाते के विलोपन की प्रक्रिया पहले से चल रही है। कृपया कुछ क्षण प्रतीक्षा करें।',
+        messageEn: msgEn || 'Account deletion is already in progress for this account.',
+        message: isEn ? (msgEn || 'Account deletion is already in progress.') : (msgHi || 'खाता विलोपन प्रक्रिया पहले से चल रही है।')
+      };
+    }
+
+    if (code === 'DELETION_ESCALATED' || jobStatus === 'EXPIRED_ADMIN_ALERT') {
+      return {
+        ok: false,
+        status: status || 409,
+        code: code || 'DELETION_ESCALATED',
+        outcomeKind: 'escalated',
+        shouldSignOut: true,
+        jobId: jobId,
+        nextRetryAtMs: null,
+        messageHi: msgHi || 'आपका खाता बंद कर दिया गया है और शेष सफाई समिति प्रशासक समीक्षा हेतु भेज दी गई है।',
+        messageEn: msgEn || 'Your account is disabled and remaining cleanup has been escalated to an administrator.',
+        message: isEn ? (msgEn || 'Account disabled and escalated to an administrator.') : (msgHi || 'खाता बंद कर दिया गया है और प्रशासक समीक्षा हेतु भेजा गया है।')
+      };
+    }
+
+    if (status === 401) {
+      return {
+        ok: false,
+        status: 401,
+        code: code || 'UNAUTHORIZED',
+        outcomeKind: 'unauthorized',
+        shouldSignOut: false,
+        jobId: '',
+        nextRetryAtMs: null,
+        messageHi: msgHi || 'सत्र या सुरक्षा टोकन (Auth / App Check) सत्यापित नहीं हुआ। कृपया पुनः सत्यापन करें या पेज रीलोड करें।',
+        messageEn: msgEn || 'Auth or App Check verification failed. Please re-authenticate or reload and try again.',
+        message: isEn ? (msgEn || 'Auth or App Check verification failed.') : (msgHi || 'सत्र या सुरक्षा टोकन सत्यापित नहीं हुआ।')
+      };
+    }
+
+    return {
+      ok: false,
+      status: status || 500,
+      code: code || 'SERVER_ERROR',
+      outcomeKind: 'server_error',
+      shouldSignOut: false,
+      jobId: jobId,
+      nextRetryAtMs: null,
+      messageHi: msgHi || ('सर्वर त्रुटि (' + (status || 500) + ')। कृपया कुछ समय बाद पुनः प्रयास करें।'),
+      messageEn: msgEn || ('Server error (' + (status || 500) + '). Please try again.'),
+      message: isEn ? (msgEn || ('Server error (' + (status || 500) + ').')) : (msgHi || ('सर्वर त्रुटि (' + (status || 500) + ')।'))
+    };
+  }
+
+  async function callDeleteUserAccountEndpoint(functionsBaseUrl, fetchImpl, options) {
+    var fetcher = fetchImpl || (typeof fetch === 'function' ? fetch : null);
+    var opts = options || {};
+    var lang = opts.lang === 'en' ? 'en' : 'hi';
+    if (!fetcher) {
+      return {
+        ok: false,
+        status: 0,
+        code: 'FETCH_UNAVAILABLE',
+        outcomeKind: 'network_error',
+        shouldSignOut: false,
+        jobId: '',
+        messageHi: 'नेटवर्क सेवा उपलब्ध नहीं है।',
+        messageEn: 'Network fetch service unavailable.',
+        message: lang === 'en' ? 'Network fetch service unavailable.' : 'नेटवर्क सेवा उपलब्ध नहीं है।'
+      };
+    }
+
+    var cleanBase = String(functionsBaseUrl || DEFAULT_FUNCTIONS_BASE_URL).trim().replace(/\/+$/, '');
+    var endpoint = cleanBase + '/deleteUserAccount';
+    var getAcToken = typeof opts.getAppCheckToken === 'function'
+      ? opts.getAppCheckToken
+      : function (force) {
+          return !force && typeof opts.appCheckToken === 'string'
+            ? Promise.resolve(opts.appCheckToken)
+            : getWebAppCheckToken(force);
+        };
+    var getAuthToken = typeof opts.getIdToken === 'function'
+      ? opts.getIdToken
+      : function (force) {
+          return !force && typeof opts.idToken === 'string'
+            ? Promise.resolve(opts.idToken)
+            : getWebAuthIdToken(force);
+        };
+
+    try {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        var idToken = await getAuthToken(true);
+        if (!idToken) {
+          return {
+            ok: false,
+            status: 401,
+            code: 'UNAUTHENTICATED',
+            outcomeKind: 'unauthorized',
+            shouldSignOut: false,
+            jobId: '',
+            messageHi: 'सत्र टोकन उपलब्ध नहीं है। कृपया पहले साइन-इन और पुनः सत्यापन करें।',
+            messageEn: 'Session ID token missing. Please sign in and re-authenticate first.',
+            message: lang === 'en' ? 'Session ID token missing.' : 'सत्र टोकन उपलब्ध नहीं है।'
+          };
+        }
+
+        var acToken = await getAcToken(attempt > 0);
+        if (!isValidJwtLikeToken(acToken)) {
+          return {
+            ok: false,
+            status: 401,
+            code: 'APP_CHECK_INVALID_OR_MISSING',
+            outcomeKind: 'unauthorized',
+            shouldSignOut: false,
+            jobId: '',
+            messageHi: 'Firebase App Check सत्यापन अभी उपलब्ध नहीं है। कृपया पेज रीलोड करके पुनः प्रयास करें।',
+            messageEn: 'Firebase App Check token unavailable. Please reload the page and try again.',
+            message: lang === 'en' ? 'Firebase App Check token unavailable.' : 'Firebase App Check सत्यापन उपलब्ध नहीं है।'
+          };
+        }
+
+        var headers = buildFirestoreRequestHeaders({
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + idToken
+        }, acToken);
+
+        var res = await fetcher(endpoint, {
+          method: 'POST',
+          headers: headers,
+          body: '{}',
+          cache: 'no-store'
+        });
+
+        var data = {};
+        try {
+          data = await res.json();
+        } catch (_) {
+          data = {};
+        }
+
+        var code = String(data.code || data.error || '').trim().toUpperCase();
+        if (res.status === 401 && attempt === 0 && (code === 'APP_CHECK_INVALID_OR_MISSING' || !code)) {
+          continue;
+        }
+
+        return classifyDeleteAccountOutcome(res.status, data, lang);
+      }
+
+      return classifyDeleteAccountOutcome(401, { code: 'APP_CHECK_INVALID_OR_MISSING' }, lang);
+    } catch (err) {
+      var errMsg = err && err.message ? String(err.message) : 'Network connection failed';
+      return {
+        ok: false,
+        status: 0,
+        code: 'NETWORK_ERROR',
+        outcomeKind: 'network_error',
+        shouldSignOut: false,
+        jobId: '',
+        messageHi: 'इंटरनेट कनेक्शन नहीं मिल रहा है। कृपया नेटवर्क जाँचकर पुनः प्रयास करें।',
+        messageEn: 'Network connection error (' + errMsg + '). Please check your internet and retry.',
+        message: lang === 'en' ? ('Network error: ' + errMsg) : 'इंटरनेट कनेक्शन नहीं मिल रहा है। कृपया पुनः प्रयास करें।'
+      };
+    }
+  }
+
   // Export helpers for Node unit tests
   var helpers = {
     FIREBASE_PROJECT_ID: FIREBASE_PROJECT_ID,
@@ -1727,6 +2085,8 @@
     FIREBASE_STORAGE_BUCKET: FIREBASE_STORAGE_BUCKET,
     PUBLIC_HOSTING_ORIGIN: PUBLIC_HOSTING_ORIGIN,
     PRIVACY_POLICY_PATH: PRIVACY_POLICY_PATH,
+    DELETE_ACCOUNT_PATH: DELETE_ACCOUNT_PATH,
+    DEFAULT_FUNCTIONS_BASE_URL: DEFAULT_FUNCTIONS_BASE_URL,
     WEB_APP_CHECK_CONFIG: WEB_APP_CHECK_CONFIG,
     DONATION_PRESET_AMOUNTS: DONATION_PRESET_AMOUNTS,
     DONATION_UI_PRESET_AMOUNTS: DONATION_UI_PRESET_AMOUNTS,
@@ -1734,9 +2094,15 @@
     isValidJwtLikeToken: isValidJwtLikeToken,
     resolveWebRecaptchaSiteKey: resolveWebRecaptchaSiteKey,
     initWebAppCheck: initWebAppCheck,
+    webAppCheckState: webAppCheckState,
     initWebAuth: initWebAuth,
+    webAuthState: webAuthState,
+    resolveWebAuthProviderKind: resolveWebAuthProviderKind,
+    checkWebUserIsAdmin: checkWebUserIsAdmin,
     getWebAuthIdToken: getWebAuthIdToken,
     buildDonateAuthAndAppCheckBannerState: buildDonateAuthAndAppCheckBannerState,
+    classifyDeleteAccountOutcome: classifyDeleteAccountOutcome,
+    callDeleteUserAccountEndpoint: callDeleteUserAccountEndpoint,
     getWebAppCheckToken: getWebAppCheckToken,
     buildFirestoreRequestHeaders: buildFirestoreRequestHeaders,
     parseGroundedVetSources: parseGroundedVetSources,
@@ -1780,7 +2146,7 @@
   // Browser UI Controller
   var state = {
     lang: 'hi',
-    routeView: 'home', // 'home' | 'donate' | 'cattle' | 'invalid_qr' | 'not_found'
+    routeView: 'home', // 'home' | 'donate' | 'cattle' | 'invalid_qr' | 'not_found' | 'delete_account'
     loading: false,
     card: null,
     errorKind: null, // 'invalid' | 'not_found' | 'not_found_cattle' | 'private' | 'offline' | 'general'
@@ -1797,7 +2163,12 @@
     donateActivePayload: null,
     donatePendingConfirmPayload: null,
     donateReceipt: null,
-    donatePending: null
+    donatePending: null,
+    deleteReauthVerified: false,
+    deleteSubmitting: false,
+    deleteAdminBlocked: false,
+    deleteOutcome: null,
+    deleteError: ''
   };
 
   var activeRequestToken = 0;
@@ -2315,10 +2686,157 @@
     if (el('privacyContentEn')) el('privacyContentEn').classList.toggle('hidden', !isEn);
   }
 
+  function renderDeleteAccountPage(dict) {
+    document.title = dict.delPageTitle;
+    setText('delPortalBadge', dict.delPortalBadge);
+    setText('delHeroTitle', dict.delHeroTitle);
+    setText('delHeroSub', dict.delHeroSub);
+    setText('delTrustPill', dict.delTrustPill);
+    setText('delDeletedHeading', dict.delDeletedHeading);
+    setText('delPreservedHeading', dict.delPreservedHeading);
+    setText('delPhaseNotice', dict.delPhaseNotice);
+    setText('delSignedOutTitle', dict.delSignedOutTitle);
+    setText('delSignedOutDesc', dict.delSignedOutDesc);
+    setText('delGoogleSignInBtn', dict.delGoogleSignInBtn);
+    setText('delOrDividerText', dict.delOrDividerText);
+    setText('delEmailLabel', dict.delEmailLabel);
+    setText('delPasswordLabel', dict.delPasswordLabel);
+    setText('delEmailSignInBtn', dict.delEmailSignInBtn);
+    setText('delUserBadgeTitle', dict.delUserBadgeTitle);
+    setText('delSignOutBtn', dict.delSignOutBtn);
+    setText('delAdminBlockedTitle', dict.delAdminBlockedTitle);
+    setText('delAdminBlockedBody', dict.delAdminBlockedBody);
+    setText('delReauthHeading', dict.delReauthHeading);
+    setText('delReauthDesc', dict.delReauthDesc);
+    setText('delReauthVerifiedText', dict.delReauthVerifiedText);
+    setText('delReauthPasswordLabel', dict.delReauthPasswordLabel);
+    setText('delReauthPasswordBtn', dict.delReauthPasswordBtn);
+    setText('delReauthGoogleBtn', dict.delReauthGoogleBtn);
+    setText('delConfirmWarningTitle', dict.delConfirmWarningTitle);
+    setText('delConfirmWarningBody', dict.delConfirmWarningBody);
+    setText('delConfirmCheckLabel', dict.delConfirmCheckLabel);
+    setText('delExecuteBtn', state.deleteSubmitting ? dict.delDeletingText : dict.delExecuteBtn);
+    setText('delRetryBtn', dict.delRetryBtn);
+    setText('delResetFlowBtn', dict.delResetFlowBtn);
+    setText('delOutcomeHomeBtn', dict.delOutcomeHomeBtn);
+
+    var outcome = state.deleteOutcome;
+    var outcomeCard = el('delOutcomeCard');
+    var signedOutCard = el('delSignedOutCard');
+    var signedInCard = el('delSignedInCard');
+    var errEl = el('delFormError');
+
+    if (errEl) {
+      if (state.deleteError) {
+        errEl.textContent = state.deleteError;
+        errEl.classList.remove('hidden');
+      } else {
+        errEl.classList.add('hidden');
+      }
+    }
+
+    if (outcome && outcome.shouldSignOut) {
+      if (signedOutCard) signedOutCard.classList.add('hidden');
+      if (signedInCard) signedInCard.classList.add('hidden');
+      if (outcomeCard) {
+        outcomeCard.classList.remove('hidden', 'del-outcome-success', 'del-outcome-warn', 'del-outcome-danger');
+        if (outcome.outcomeKind === 'completed') {
+          outcomeCard.classList.add('del-outcome-success');
+          setText('delOutcomeTitle', state.lang === 'en' ? 'Account Permanently Deleted' : 'खाता सफलतापूर्वक हटा दिया गया');
+        } else if (outcome.outcomeKind === 'pending_retryable') {
+          outcomeCard.classList.add('del-outcome-warn');
+          setText('delOutcomeTitle', state.lang === 'en' ? 'Account Locked — Server Cleanup Scheduled' : 'खाता लॉक — सर्वर पर सफाई निर्धारित');
+        } else {
+          outcomeCard.classList.add('del-outcome-warn');
+          setText('delOutcomeTitle', state.lang === 'en' ? 'Account Disabled — Escalated to Administrator' : 'खाता बंद — प्रशासक समीक्षा हेतु भेजा गया');
+        }
+        setText('delOutcomeBody', outcome.message || '');
+        if (outcome.jobId && el('delOutcomeJobRow')) {
+          setText('delOutcomeJobVal', outcome.jobId);
+          el('delOutcomeJobRow').classList.remove('hidden');
+        } else if (el('delOutcomeJobRow')) {
+          el('delOutcomeJobRow').classList.add('hidden');
+        }
+        if (el('delRetryBtn')) el('delRetryBtn').classList.add('hidden');
+        if (el('delResetFlowBtn')) el('delResetFlowBtn').classList.remove('hidden');
+      }
+      return;
+    }
+
+    var user = webAuthState.user || (webAuthState.authInstance && webAuthState.authInstance.currentUser) || null;
+    if (!user) {
+      if (signedOutCard) signedOutCard.classList.remove('hidden');
+      if (signedInCard) signedInCard.classList.add('hidden');
+      if (outcome) {
+        if (outcomeCard) {
+          outcomeCard.classList.remove('hidden', 'del-outcome-success', 'del-outcome-warn');
+          outcomeCard.classList.add('del-outcome-danger');
+          setText('delOutcomeTitle', state.lang === 'en' ? 'Error' : 'त्रुटि');
+          setText('delOutcomeBody', outcome.message || '');
+          if (el('delOutcomeJobRow')) el('delOutcomeJobRow').classList.add('hidden');
+          if (el('delRetryBtn')) el('delRetryBtn').classList.remove('hidden');
+          if (el('delResetFlowBtn')) el('delResetFlowBtn').classList.remove('hidden');
+        }
+      } else if (outcomeCard) {
+        outcomeCard.classList.add('hidden');
+      }
+      return;
+    }
+
+    if (signedOutCard) signedOutCard.classList.add('hidden');
+    if (signedInCard) signedInCard.classList.remove('hidden');
+
+    setText('delUserEmailText', user.email || user.displayName || user.uid);
+    var pKind = resolveWebAuthProviderKind(user);
+    var pBadgeText = pKind === 'google.com'
+      ? (state.lang === 'en' ? 'Google Account' : 'Google खाता')
+      : pKind === 'password'
+        ? (state.lang === 'en' ? 'Email/Password' : 'ईमेल/पासवर्ड')
+        : pKind === 'both'
+          ? (state.lang === 'en' ? 'Google + Password' : 'Google + पासवर्ड')
+          : '';
+    setText('delUserProviderBadge', pBadgeText);
+
+    if (state.deleteAdminBlocked) {
+      if (el('delAdminBlockedCard')) el('delAdminBlockedCard').classList.remove('hidden');
+      if (el('delEligibleFlowBox')) el('delEligibleFlowBox').classList.add('hidden');
+    } else {
+      if (el('delAdminBlockedCard')) el('delAdminBlockedCard').classList.add('hidden');
+      if (el('delEligibleFlowBox')) el('delEligibleFlowBox').classList.remove('hidden');
+
+      var showPwd = pKind === 'password' || pKind === 'both';
+      var showGgl = pKind === 'google.com' || pKind === 'both';
+      if (el('delReauthPasswordWrap')) el('delReauthPasswordWrap').classList.toggle('hidden', !showPwd);
+      if (el('delReauthGoogleWrap')) el('delReauthGoogleWrap').classList.toggle('hidden', !showGgl);
+
+      if (el('delReauthVerifiedBanner')) el('delReauthVerifiedBanner').classList.toggle('hidden', !state.deleteReauthVerified);
+      if (el('delConfirmBox')) el('delConfirmBox').classList.toggle('hidden', !state.deleteReauthVerified);
+      if (el('delExecuteBtn')) {
+        var isChecked = Boolean(el('delConfirmCheckbox') && el('delConfirmCheckbox').checked);
+        el('delExecuteBtn').disabled = !isChecked || state.deleteSubmitting;
+      }
+    }
+
+    if (outcome) {
+      if (outcomeCard) {
+        outcomeCard.classList.remove('hidden', 'del-outcome-success', 'del-outcome-warn');
+        outcomeCard.classList.add('del-outcome-danger');
+        setText('delOutcomeTitle', state.lang === 'en' ? 'Error' : 'त्रुटि');
+        setText('delOutcomeBody', outcome.message || '');
+        if (el('delOutcomeJobRow')) el('delOutcomeJobRow').classList.add('hidden');
+        if (el('delRetryBtn')) el('delRetryBtn').classList.remove('hidden');
+        if (el('delResetFlowBtn')) el('delResetFlowBtn').classList.remove('hidden');
+      }
+    } else if (outcomeCard) {
+      outcomeCard.classList.add('hidden');
+    }
+  }
+
   function hideAllViews() {
     el('homeDashboard').classList.add('hidden');
     if (el('donateSection')) el('donateSection').classList.add('hidden');
     if (el('privacySection')) el('privacySection').classList.add('hidden');
+    if (el('deleteAccountSection')) el('deleteAccountSection').classList.add('hidden');
     el('loadingState').classList.add('hidden');
     el('errorState').classList.add('hidden');
     el('cowCard').classList.add('hidden');
@@ -2337,7 +2855,9 @@
     setText('toolbarBrand', dict.toolbarBrand);
     setText('navDonateText', dict.navDonateText);
     if (el('navPrivacyText')) setText('navPrivacyText', dict.navPrivacyText);
+    if (el('navDeleteAccountText')) setText('navDeleteAccountText', dict.navDeleteAccountText);
     if (el('homePrivacyLink')) setText('homePrivacyLink', dict.homePrivacyLinkText);
+    if (el('homeDeleteAccountLink')) setText('homeDeleteAccountLink', dict.homeDeleteAccountLinkText);
     setText('homeDonateCtaText', dict.homeDonateCtaText);
     setText('backHomeNavText', dict.backHomeNav);
     setText('offlineBannerText', dict.offlineBanner);
@@ -2369,6 +2889,13 @@
     if (state.routeView === 'privacy') {
       renderPrivacyPage(dict);
       if (el('privacySection')) el('privacySection').classList.remove('hidden');
+      return;
+    }
+
+    // 1d. Delete Account Route (/delete-account)
+    if (state.routeView === 'delete_account') {
+      renderDeleteAccountPage(dict);
+      if (el('deleteAccountSection')) el('deleteAccountSection').classList.remove('hidden');
       return;
     }
 
@@ -2630,6 +3157,18 @@
       return;
     }
 
+    if (resolved.view === 'delete_account') {
+      state.errorKind = null;
+      if (webAuthState.user) {
+        checkWebUserIsAdmin(webAuthState.user).then(function (isAdmin) {
+          state.deleteAdminBlocked = Boolean(isAdmin);
+          if (state.routeView === 'delete_account') renderUI();
+        });
+      }
+      renderUI();
+      return;
+    }
+
     if (resolved.view === 'invalid_qr') {
       state.errorKind = 'invalid';
       renderUI();
@@ -2672,10 +3211,34 @@
         navigateTo(PRIVACY_POLICY_PATH);
       });
     }
+    if (el('navDeleteAccountBtn')) {
+      el('navDeleteAccountBtn').addEventListener('click', function (evt) {
+        evt.preventDefault();
+        navigateTo(DELETE_ACCOUNT_PATH);
+      });
+    }
     if (el('homePrivacyLink')) {
       el('homePrivacyLink').addEventListener('click', function (evt) {
         evt.preventDefault();
         navigateTo(PRIVACY_POLICY_PATH);
+      });
+    }
+    if (el('homeDeleteAccountLink')) {
+      el('homeDeleteAccountLink').addEventListener('click', function (evt) {
+        evt.preventDefault();
+        navigateTo(DELETE_ACCOUNT_PATH);
+      });
+    }
+    if (el('privacyDeleteLinkHi')) {
+      el('privacyDeleteLinkHi').addEventListener('click', function (evt) {
+        evt.preventDefault();
+        navigateTo(DELETE_ACCOUNT_PATH);
+      });
+    }
+    if (el('privacyDeleteLinkEn')) {
+      el('privacyDeleteLinkEn').addEventListener('click', function (evt) {
+        evt.preventDefault();
+        navigateTo(DELETE_ACCOUNT_PATH);
       });
     }
     if (el('privacyLangHiBtn')) {
@@ -3196,6 +3759,227 @@
       });
     }
 
+    // Delete Account page event listeners
+    if (el('delGoogleSignInBtn')) {
+      el('delGoogleSignInBtn').addEventListener('click', async function () {
+        if (!webAuthState.initialized || typeof webAuthState.signInWithPopupFn !== 'function') {
+          state.deleteError = state.lang === 'en'
+            ? 'Google Sign-In SDK is still loading or unavailable.'
+            : 'Google साइन-इन SDK अभी लोड हो रहा है या उपलब्ध नहीं है।';
+          renderUI();
+          return;
+        }
+        try {
+          state.deleteError = '';
+          var res = await webAuthState.signInWithPopupFn(webAuthState.authInstance, webAuthState.googleProvider);
+          webAuthState.user = (res && res.user) || (webAuthState.authInstance && webAuthState.authInstance.currentUser) || null;
+          state.deleteOutcome = null;
+          state.deleteReauthVerified = false;
+          if (webAuthState.user) {
+            state.deleteAdminBlocked = await checkWebUserIsAdmin(webAuthState.user);
+          }
+          renderUI();
+        } catch (err) {
+          state.deleteError = (err && err.message) || 'Google sign-in failed';
+          renderUI();
+        }
+      });
+    }
+
+    if (el('delEmailAuthForm')) {
+      el('delEmailAuthForm').addEventListener('submit', async function (evt) {
+        evt.preventDefault();
+        var emailInput = el('delEmailInput');
+        var passwordInput = el('delPasswordInput');
+        var email = emailInput ? emailInput.value.trim() : '';
+        var password = passwordInput ? passwordInput.value : '';
+        if (!email || !password) {
+          state.deleteError = state.lang === 'en'
+            ? 'Please enter both email and password.'
+            : 'कृपया ईमेल और पासवर्ड दोनों दर्ज करें।';
+          renderUI();
+          return;
+        }
+        if (!webAuthState.initialized || typeof webAuthState.signInWithEmailAndPasswordFn !== 'function') {
+          state.deleteError = state.lang === 'en'
+            ? 'Email Authentication SDK is still loading or unavailable.'
+            : 'ईमेल प्रमाणीकरण सेवा अभी लोड हो रही है या उपलब्ध नहीं है।';
+          renderUI();
+          return;
+        }
+        try {
+          state.deleteError = '';
+          var res = await webAuthState.signInWithEmailAndPasswordFn(webAuthState.authInstance, email, password);
+          webAuthState.user = (res && res.user) || (webAuthState.authInstance && webAuthState.authInstance.currentUser) || null;
+          state.deleteOutcome = null;
+          state.deleteReauthVerified = false;
+          if (passwordInput) passwordInput.value = '';
+          if (webAuthState.user) {
+            state.deleteAdminBlocked = await checkWebUserIsAdmin(webAuthState.user);
+          }
+          renderUI();
+        } catch (err) {
+          state.deleteError = (err && err.message) || 'Email sign-in failed';
+          renderUI();
+        }
+      });
+    }
+
+    if (el('delSignOutBtn')) {
+      el('delSignOutBtn').addEventListener('click', async function () {
+        if (webAuthState.initialized && typeof webAuthState.signOutFn === 'function') {
+          try {
+            await webAuthState.signOutFn(webAuthState.authInstance);
+          } catch (_) {}
+        }
+        webAuthState.user = null;
+        state.deleteAdminBlocked = false;
+        state.deleteReauthVerified = false;
+        state.deleteOutcome = null;
+        state.deleteError = '';
+        renderUI();
+      });
+    }
+
+    if (el('delReauthPasswordBtn')) {
+      el('delReauthPasswordBtn').addEventListener('click', async function () {
+        var user = webAuthState.user || (webAuthState.authInstance && webAuthState.authInstance.currentUser);
+        if (!user) return;
+        var pwdInput = el('delReauthPasswordInput');
+        var password = pwdInput ? pwdInput.value : '';
+        if (!password) {
+          state.deleteError = state.lang === 'en'
+            ? 'Please enter your current password.'
+            : 'कृपया अपना वर्तमान पासवर्ड दर्ज करें।';
+          renderUI();
+          return;
+        }
+        if (!webAuthState.emailAuthProvider || typeof webAuthState.reauthenticateWithCredentialFn !== 'function') {
+          state.deleteError = state.lang === 'en'
+            ? 'Re-authentication service unavailable.'
+            : 'पुनः सत्यापन सेवा अभी उपलब्ध नहीं है।';
+          renderUI();
+          return;
+        }
+        try {
+          state.deleteError = '';
+          var cred = webAuthState.emailAuthProvider.credential(user.email, password);
+          await webAuthState.reauthenticateWithCredentialFn(user, cred);
+          if (typeof user.getIdToken === 'function') {
+            await user.getIdToken(true);
+          }
+          state.deleteReauthVerified = true;
+          if (pwdInput) pwdInput.value = '';
+          renderUI();
+        } catch (err) {
+          state.deleteError = (err && err.message) || 'Password re-authentication failed';
+          renderUI();
+        }
+      });
+    }
+
+    if (el('delReauthGoogleBtn')) {
+      el('delReauthGoogleBtn').addEventListener('click', async function () {
+        var user = webAuthState.user || (webAuthState.authInstance && webAuthState.authInstance.currentUser);
+        if (!user) return;
+        if (!webAuthState.googleProvider || typeof webAuthState.reauthenticateWithPopupFn !== 'function') {
+          state.deleteError = state.lang === 'en'
+            ? 'Google re-authentication service unavailable.'
+            : 'Google पुनः सत्यापन सेवा अभी उपलब्ध नहीं है।';
+          renderUI();
+          return;
+        }
+        try {
+          state.deleteError = '';
+          await webAuthState.reauthenticateWithPopupFn(user, webAuthState.googleProvider);
+          if (typeof user.getIdToken === 'function') {
+            await user.getIdToken(true);
+          }
+          state.deleteReauthVerified = true;
+          renderUI();
+        } catch (err) {
+          state.deleteError = (err && err.message) || 'Google re-authentication failed';
+          renderUI();
+        }
+      });
+    }
+
+    if (el('delConfirmCheckbox')) {
+      el('delConfirmCheckbox').addEventListener('change', function () {
+        if (el('delExecuteBtn')) {
+          el('delExecuteBtn').disabled = !el('delConfirmCheckbox').checked || state.deleteSubmitting;
+        }
+      });
+    }
+
+    async function executeAccountDeletionWeb() {
+      if (state.deleteSubmitting) return;
+      state.deleteSubmitting = true;
+      state.deleteError = '';
+      renderUI();
+      try {
+        var res = await callDeleteUserAccountEndpoint(DEFAULT_FUNCTIONS_BASE_URL, null, {
+          lang: state.lang
+        });
+        state.deleteSubmitting = false;
+        if (res.outcomeKind === 'reauth_required') {
+          state.deleteReauthVerified = false;
+          state.deleteError = res.message;
+          renderUI();
+          return;
+        }
+        if (res.outcomeKind === 'admin_deferred') {
+          state.deleteAdminBlocked = true;
+          state.deleteOutcome = res;
+          renderUI();
+          return;
+        }
+        state.deleteOutcome = res;
+        if (res.shouldSignOut) {
+          if (webAuthState.initialized && typeof webAuthState.signOutFn === 'function') {
+            try {
+              await webAuthState.signOutFn(webAuthState.authInstance);
+            } catch (_) {}
+          }
+          webAuthState.user = null;
+        }
+        renderUI();
+      } catch (err) {
+        state.deleteSubmitting = false;
+        state.deleteOutcome = {
+          ok: false,
+          status: 0,
+          code: 'NETWORK_ERROR',
+          outcomeKind: 'network_error',
+          shouldSignOut: false,
+          jobId: '',
+          message: (err && err.message) || 'Network error'
+        };
+        renderUI();
+      }
+    }
+
+    if (el('delExecuteBtn')) {
+      el('delExecuteBtn').addEventListener('click', executeAccountDeletionWeb);
+    }
+    if (el('delRetryBtn')) {
+      el('delRetryBtn').addEventListener('click', executeAccountDeletionWeb);
+    }
+    if (el('delResetFlowBtn')) {
+      el('delResetFlowBtn').addEventListener('click', function () {
+        state.deleteOutcome = null;
+        state.deleteReauthVerified = false;
+        state.deleteError = '';
+        renderUI();
+      });
+    }
+    if (el('delOutcomeHomeBtn')) {
+      el('delOutcomeHomeBtn').addEventListener('click', function (evt) {
+        evt.preventDefault();
+        navigateTo('/');
+      });
+    }
+
     el('retryBtn').addEventListener('click', function () {
       if (state.routeView === 'cattle' && (state.cattleId || state.animalCode)) {
         fetchCattleCard(state.cattleId || state.animalCode, state.animalCode);
@@ -3305,15 +4089,28 @@
     if (typeof fb.auth === 'function') {
       var auth = fb.auth();
       var googleProvider = fb.auth.GoogleAuthProvider ? new fb.auth.GoogleAuthProvider() : null;
+      var emailAuthProvider = fb.auth.EmailAuthProvider || null;
       initWebAuth({
         auth: auth,
         googleProvider: googleProvider,
+        emailAuthProvider: emailAuthProvider,
         signInWithPopup: function (a, p) { return a.signInWithPopup(p); },
+        signInWithEmailAndPassword: function (a, e, p) { return a.signInWithEmailAndPassword(e, p); },
+        reauthenticateWithPopup: function (u, p) { return u.reauthenticateWithPopup(p); },
+        reauthenticateWithCredential: function (u, c) { return u.reauthenticateWithCredential(c); },
         signOut: function (a) { return a.signOut(); }
       });
       if (typeof auth.onAuthStateChanged === 'function') {
         auth.onAuthStateChanged(function (user) {
           webAuthState.user = user || null;
+          if (user) {
+            checkWebUserIsAdmin(user).then(function (isAdmin) {
+              state.deleteAdminBlocked = Boolean(isAdmin);
+              renderUI();
+            });
+          } else {
+            state.deleteAdminBlocked = false;
+          }
           renderUI();
         });
       }

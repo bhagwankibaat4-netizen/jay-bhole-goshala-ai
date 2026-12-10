@@ -2495,5 +2495,115 @@ test("Donation Phase 1 security: public cannot forge receipts or SUCCESS payment
   );
 });
 
+test("Phase 1 Account Deletion Ledger & Admin-Only Notification Security Rules", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const staffDb = testEnv.authenticatedContext(STAFF_UID, {
+    email: STAFF_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const publicDb = testEnv.authenticatedContext(PUBLIC_UID, {
+    email: PUBLIC_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
 
+  // Seed active staff with health/feed/donations ADD/EDIT + Admin-only escalation alert + server ledger via securityRulesDisabled
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const sysDb = ctx.firestore();
+    await sysDb.collection("staffAccounts").doc(STAFF_UID).set({
+      uid: STAFF_UID,
+      email: STAFF_EMAIL,
+      name: "Staff Member",
+      designation: "Sevak",
+      monthlySalary: 10000,
+      active: true,
+      permissions: { health: ["VIEW", "ADD"], feed: ["VIEW", "ADD"], donations: ["VIEW", "EDIT"] },
+      createdAt: pastDate(5000),
+      updatedAt: pastDate(5000),
+    });
+    await sysDb.collection("accountDeletionJobs").doc("del_job_test1").set({
+      jobId: "del_job_test1",
+      targetUid: PUBLIC_UID,
+      eligibleRole: "PUBLIC",
+      status: "IN_PROGRESS",
+      createdAt: pastDate(2000),
+    });
+    await sysDb.collection("accountDeletionLocks").doc(PUBLIC_UID).set({
+      jobId: "del_job_test1",
+      createdAt: pastDate(2000),
+    });
+    await sysDb.collection("notifications").doc("notif_del_esc_del_job_test1").set({
+      targetRole: "ADMIN",
+      targetUid: "",
+      category: "ACCOUNT_DELETION_ALERT",
+      title: "Account Deletion Recovery Escalation (Admin Only)",
+      message: "Job del_job_test1 (PUBLIC) stopped at step CLEAN_UID_ARRAYS.",
+      published: true,
+      readByUids: [],
+      completedByUids: [],
+      createdAt: pastDate(1500),
+      updatedAt: pastDate(1500),
+    });
+  });
 
+  // 1. accountDeletionJobs & accountDeletionLocks: STRICT allow read, write: if false (even Admin client blocked!)
+  for (const db of [unauthDb, publicDb, staffDb, adminDb]) {
+    await assertFails(db.collection("accountDeletionJobs").doc("del_job_test1").get());
+    await assertFails(db.collection("accountDeletionJobs").get());
+    await assertFails(db.collection("accountDeletionJobs").doc("del_spoof").set({ jobId: "del_spoof" }));
+    await assertFails(db.collection("accountDeletionJobs").doc("del_job_test1").delete());
+
+    await assertFails(db.collection("accountDeletionLocks").doc(PUBLIC_UID).get());
+    await assertFails(db.collection("accountDeletionLocks").doc(PUBLIC_UID).set({ jobId: "spoof" }));
+    await assertFails(db.collection("accountDeletionLocks").doc(PUBLIC_UID).delete());
+  }
+
+  // 2. Admin-only escalation notification access strictly restricted to Admin
+  await assertSucceeds(adminDb.collection("notifications").doc("notif_del_esc_del_job_test1").get());
+  await assertSucceeds(
+    adminDb.collection("notifications").where("category", "==", "ACCOUNT_DELETION_ALERT").get()
+  );
+
+  // Unauth, Public, and even privileged Staff MUST be denied read/list/create/update/delete on Admin-only alerts
+  for (const db of [unauthDb, publicDb, staffDb]) {
+    await assertFails(db.collection("notifications").doc("notif_del_esc_del_job_test1").get());
+    await assertFails(
+      db.collection("notifications").where("category", "==", "ACCOUNT_DELETION_ALERT").get()
+    );
+    await assertFails(db.collection("notifications").doc("notif_del_esc_del_job_test1").delete());
+  }
+
+  // Public & Staff CANNOT mark Admin-only alert read/completed OR create spoofed notif_del_esc_* / ACCOUNT_DELETION_ALERT
+  await assertFails(
+    staffDb.collection("notifications").doc("notif_del_esc_del_job_test1").update({
+      readByUids: [STAFF_UID],
+    })
+  );
+  await assertFails(
+    staffDb.collection("notifications").doc("notif_del_esc_spoof").set({
+      targetRole: "ADMIN",
+      targetUid: "",
+      category: "ACCOUNT_DELETION_ALERT",
+      title: "Spoof",
+      message: "Spoof",
+      published: true,
+      readByUids: [],
+      createdAt: pastDate(500),
+    })
+  );
+  await assertFails(
+    publicDb.collection("notifications").doc("notif_cat_spoof").set({
+      targetRole: "PUBLIC",
+      targetUid: PUBLIC_UID,
+      category: "ACCOUNT_DELETION_ALERT",
+      title: "Spoof",
+      message: "Spoof",
+      published: true,
+      readByUids: [],
+      createdAt: pastDate(500),
+    })
+  );
+});

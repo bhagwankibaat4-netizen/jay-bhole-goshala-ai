@@ -81,6 +81,13 @@ class PrivacyPolicyRobolectricTest {
             assertFalse("Hindi policy must not contain placeholder $placeholder", hiText.contains(placeholder))
             assertFalse("English policy must not contain placeholder $placeholder", enText.contains(placeholder))
         }
+
+        assertTrue("Hindi policy must mention delete-account URL", hiText.contains("/delete-account"))
+        assertTrue("English policy must mention delete-account URL", enText.contains("/delete-account"))
+        assertTrue("Hindi policy must specify PUBLIC & STAFF roles", hiText.contains("PUBLIC") && hiText.contains("STAFF"))
+        assertTrue("English policy must specify PUBLIC & STAFF roles", enText.contains("PUBLIC") && enText.contains("STAFF"))
+        assertFalse("Hindi policy must not claim delete button is missing", hiText.contains("बटन उपलब्ध नहीं है"))
+        assertFalse("English policy must not claim deletion is not implemented", enText.contains("not yet implemented"))
     }
 
     @Test

@@ -5,8 +5,10 @@ import com.example.data.model.Donation
 import com.example.data.model.DonationAnalyticsHelper
 import com.example.data.model.DonationPaymentHelper
 import java.io.File
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 enum class DonationDateRangeFilter(val labelHi: String, val labelEn: String) {
     ALL("सभी तिथियाँ", "All Dates"),
@@ -19,33 +21,51 @@ enum class DonationDateRangeFilter(val labelHi: String, val labelEn: String) {
 
 object DonationReportExporter {
 
-    private val ISO_FORMATTER: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
+    private val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+    private fun parseDate(dateStr: String): Calendar {
+        val cal = Calendar.getInstance()
+        val parsed = runCatching { sdf.parse(dateStr) }.getOrNull()
+        if (parsed != null) {
+            cal.time = parsed
+        }
+        return cal
+    }
+
+    private fun formatDate(cal: Calendar): String {
+        return sdf.format(cal.time)
+    }
 
     fun resolvePresetDateRange(
         filter: DonationDateRangeFilter,
         todayIso: String = QrAndExportUtils.todayIso()
     ): Pair<String, String> {
-        val baseDate = runCatching { LocalDate.parse(todayIso.take(10), ISO_FORMATTER) }
-            .getOrElse { LocalDate.now() }
+        val baseCal = parseDate(todayIso.take(10))
         return when (filter) {
             DonationDateRangeFilter.ALL -> "" to ""
             DonationDateRangeFilter.TODAY -> {
-                val d = baseDate.format(ISO_FORMATTER)
+                val d = formatDate(baseCal)
                 d to d
             }
             DonationDateRangeFilter.LAST_7_DAYS -> {
-                val start = baseDate.minusDays(6).format(ISO_FORMATTER)
-                val end = baseDate.format(ISO_FORMATTER)
+                val end = formatDate(baseCal)
+                val startCal = baseCal.clone() as Calendar
+                startCal.add(Calendar.DAY_OF_YEAR, -6)
+                val start = formatDate(startCal)
                 start to end
             }
             DonationDateRangeFilter.THIS_MONTH -> {
-                val start = baseDate.withDayOfMonth(1).format(ISO_FORMATTER)
-                val end = baseDate.format(ISO_FORMATTER)
+                val end = formatDate(baseCal)
+                val startCal = baseCal.clone() as Calendar
+                startCal.set(Calendar.DAY_OF_MONTH, 1)
+                val start = formatDate(startCal)
                 start to end
             }
             DonationDateRangeFilter.THIS_YEAR -> {
-                val start = baseDate.withDayOfYear(1).format(ISO_FORMATTER)
-                val end = baseDate.format(ISO_FORMATTER)
+                val end = formatDate(baseCal)
+                val startCal = baseCal.clone() as Calendar
+                startCal.set(Calendar.DAY_OF_YEAR, 1)
+                val start = formatDate(startCal)
                 start to end
             }
             DonationDateRangeFilter.CUSTOM -> "" to ""

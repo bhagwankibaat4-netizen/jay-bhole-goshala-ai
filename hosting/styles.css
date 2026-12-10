@@ -1852,3 +1852,97 @@ html, body {
   color: var(--saffron);
 }
 
+/* ========================================================= */
+/* ACCOUNT DELETION PORTAL (/delete-account)                 */
+/* ========================================================= */
+.btn-danger {
+  background: var(--danger-red);
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(185, 28, 28, 0.22);
+}
+
+.btn-danger:hover {
+  background: #991b1b;
+}
+
+.btn-danger:disabled,
+.btn-primary:disabled,
+.btn-outline:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.del-auth-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+@media (min-width: 720px) {
+  .del-auth-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.del-card {
+  background: #fbfaf6;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.del-impact-delete {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+}
+
+.del-impact-preserve {
+  background: #edf9f1;
+  border: 1px solid #bbf7d0;
+}
+
+.del-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-secondary);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.del-divider::before,
+.del-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border-subtle);
+}
+
+.del-outcome-box {
+  border-radius: 16px;
+  padding: 18px;
+  border: 1.5px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.del-outcome-success {
+  background: #edf9f1;
+  border-color: #86efac;
+}
+
+.del-outcome-warn {
+  background: var(--warn-bg);
+  border-color: #fdba74;
+}
+
+.del-outcome-danger {
+  background: var(--danger-bg);
+  border-color: #fca5a5;
+}
+

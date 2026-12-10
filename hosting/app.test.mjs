@@ -1304,6 +1304,11 @@ test('Bilingual Privacy Policy Page: routes, firebase.json rewrites, honest disc
     assert.ok(block.includes('21/04/2022'));
     assert.ok(block.includes('href="mailto:jaybholegoshalasamiti0@gmail.com"'));
     assert.ok(block.includes('href="tel:8818846152"'));
+    assert.ok(block.includes('/delete-account'));
+    assert.ok(block.includes('PUBLIC'));
+    assert.ok(block.includes('STAFF'));
+    assert.equal(block.includes('बटन उपलब्ध नहीं है'), false);
+    assert.equal(block.includes('not yet implemented'), false);
   }
 
   // 4. DOM route rendering on /privacy-policy toggles cleanly between Hindi & English
@@ -1396,4 +1401,308 @@ test('Bilingual Privacy Policy Page: routes, firebase.json rewrites, honest disc
   assert.equal(elements.get('privacyContentHi').classList.contains('hidden'), false);
   assert.equal(elements.get('privacyContentEn').classList.contains('hidden'), true);
 });
+
+test('Phase 1 Secure Account Deletion Portal: routes, rewrites, classification, endpoint calls, and full interactive DOM flow', async () => {
+  // 1. Routing & Rewrites in firebase.json
+  assert.deepEqual(app.resolveRoute('/delete-account', ''), { view: 'delete_account', animalCode: null, cattleId: null });
+  assert.deepEqual(app.resolveRoute('/delete-account/', ''), { view: 'delete_account', animalCode: null, cattleId: null });
+  assert.equal(app.DELETE_ACCOUNT_PATH, '/delete-account');
+
+  const fbJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'firebase.json'), 'utf8'));
+  const rewrites = fbJson.hosting.rewrites;
+  const delIdx = rewrites.findIndex((r) => r.source === '/delete-account' && r.destination === '/index.html');
+  const delWildIdx = rewrites.findIndex((r) => r.source === '/delete-account/**' && r.destination === '/index.html');
+  const wildIdx = rewrites.findIndex((r) => r.source === '**' && r.destination === '/index.html');
+  assert.ok(delIdx >= 0, 'Expected /delete-account rewrite in firebase.json');
+  assert.ok(delWildIdx >= 0, 'Expected /delete-account/** rewrite in firebase.json');
+  assert.ok(delIdx < wildIdx, '/delete-account rewrite must appear before ** catch-all');
+
+  // 2. Authoritative Response Classification
+  const completedRes = app.classifyDeleteAccountOutcome(200, { ok: true, status: 'COMPLETED', jobId: 'JOB_200' }, 'hi');
+  assert.equal(completedRes.ok, true);
+  assert.equal(completedRes.outcomeKind, 'completed');
+  assert.equal(completedRes.shouldSignOut, true);
+  assert.equal(completedRes.jobId, 'JOB_200');
+
+  const pendingRes = app.classifyDeleteAccountOutcome(202, { ok: false, status: 'FAILED_RETRYABLE', code: 'FAILED_RETRYABLE', jobId: 'JOB_202', nextRetryAtMs: 1760000000000 }, 'en');
+  assert.equal(pendingRes.ok, false);
+  assert.equal(pendingRes.outcomeKind, 'pending_retryable');
+  assert.equal(pendingRes.shouldSignOut, true);
+  assert.equal(pendingRes.jobId, 'JOB_202');
+  assert.equal(pendingRes.nextRetryAtMs, 1760000000000);
+  assert.ok(pendingRes.message.includes('~15 min retry'));
+
+  const adminBlockedRes = app.classifyDeleteAccountOutcome(403, { code: 'ADMIN_DELETION_DEFERRED' }, 'hi');
+  assert.equal(adminBlockedRes.outcomeKind, 'admin_deferred');
+  assert.equal(adminBlockedRes.shouldSignOut, false);
+
+  const reauthRes = app.classifyDeleteAccountOutcome(403, { code: 'REAUTH_REQUIRED' }, 'en');
+  assert.equal(reauthRes.outcomeKind, 'reauth_required');
+  assert.equal(reauthRes.shouldSignOut, false);
+
+  const inProgRes = app.classifyDeleteAccountOutcome(409, { code: 'DELETION_IN_PROGRESS', jobId: 'JOB_PROG' }, 'hi');
+  assert.equal(inProgRes.outcomeKind, 'in_progress');
+  assert.equal(inProgRes.shouldSignOut, false);
+  assert.equal(inProgRes.jobId, 'JOB_PROG');
+
+  const escalatedRes = app.classifyDeleteAccountOutcome(409, { code: 'DELETION_ESCALATED', jobId: 'JOB_ESC' }, 'en');
+  assert.equal(escalatedRes.outcomeKind, 'escalated');
+  assert.equal(escalatedRes.shouldSignOut, true);
+  assert.equal(escalatedRes.jobId, 'JOB_ESC');
+
+  const unauthRes = app.classifyDeleteAccountOutcome(401, { code: 'APP_CHECK_INVALID_OR_MISSING' }, 'hi');
+  assert.equal(unauthRes.outcomeKind, 'unauthorized');
+  assert.equal(unauthRes.shouldSignOut, false);
+
+  // 3. Endpoint invocation contract, headers & App Check retry
+  const capturedCalls = [];
+  const validAppCheckJwt = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhYyJ9.signature1234567890';
+  const refreshedAppCheckJwt = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhYzIifQ.freshsig1234567890';
+  const mockFetchWithRetry = async (url, opts) => {
+    capturedCalls.push({ url, headers: opts.headers, body: opts.body });
+    if (capturedCalls.length === 1) {
+      return {
+        ok: false,
+        status: 401,
+        json: async () => ({ ok: false, code: 'APP_CHECK_INVALID_OR_MISSING' })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, status: 'COMPLETED', jobId: 'JOB_API_OK' })
+    };
+  };
+
+  const callOutcome = await app.callDeleteUserAccountEndpoint(
+    'https://us-central1-gen-lang-client-0821187064.cloudfunctions.net',
+    mockFetchWithRetry,
+    {
+      lang: 'hi',
+      getIdToken: async () => 'test_id_token_123',
+      getAppCheckToken: async (force) => (force ? refreshedAppCheckJwt : validAppCheckJwt)
+    }
+  );
+
+  assert.equal(callOutcome.ok, true);
+  assert.equal(callOutcome.outcomeKind, 'completed');
+  assert.equal(callOutcome.jobId, 'JOB_API_OK');
+  assert.equal(capturedCalls.length, 2);
+  assert.equal(
+    capturedCalls[0].url,
+    'https://us-central1-gen-lang-client-0821187064.cloudfunctions.net/deleteUserAccount'
+  );
+  assert.equal(capturedCalls[0].headers['Authorization'], 'Bearer test_id_token_123');
+  assert.equal(capturedCalls[0].headers['X-Firebase-AppCheck'], validAppCheckJwt);
+  assert.equal(capturedCalls[0].body, '{}');
+  assert.equal(capturedCalls[1].headers['X-Firebase-AppCheck'], refreshedAppCheckJwt);
+
+  // 4. Provider kind resolution and admin check helpers
+  assert.equal(app.resolveWebAuthProviderKind(null), 'unsupported');
+  assert.equal(app.resolveWebAuthProviderKind({ providerData: [] }), 'unsupported');
+  assert.equal(app.resolveWebAuthProviderKind({ providerData: [{ providerId: 'google.com' }] }), 'google.com');
+  assert.equal(app.resolveWebAuthProviderKind({ providerData: [{ providerId: 'password' }] }), 'password');
+  assert.equal(
+    app.resolveWebAuthProviderKind({ providerData: [{ providerId: 'google.com' }, { providerId: 'password' }] }),
+    'both'
+  );
+
+  assert.equal(await app.checkWebUserIsAdmin({ uid: 'u1', getIdTokenResult: async () => ({ claims: { admin: true } }) }), true);
+  assert.equal(await app.checkWebUserIsAdmin({ uid: 'u2', getIdTokenResult: async () => ({ claims: { role: 'ADMIN' } }) }), true);
+  assert.equal(await app.checkWebUserIsAdmin({ uid: 'u3', email: 'bhagwankibaat4@gmail.com' }), true);
+  assert.equal(await app.checkWebUserIsAdmin({ uid: 'u4', email: 'normal@example.com', getIdTokenResult: async () => ({ claims: {} }) }), false);
+
+  // 5. Interactive DOM Test for /delete-account (No Android App required)
+  const vm = await import('node:vm');
+  const html = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
+  const appJsCode = fs.readFileSync(path.resolve(__dirname, 'app.js'), 'utf8');
+  const elements = new Map();
+  function makeClassList() {
+    const set = new Set();
+    return {
+      add: (...cls) => cls.forEach((c) => set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      toggle: (c, force) => {
+        if (force === undefined) {
+          if (set.has(c)) { set.delete(c); return false; }
+          set.add(c); return true;
+        }
+        if (force) { set.add(c); return true; }
+        set.delete(c); return false;
+      },
+      contains: (c) => set.has(c)
+    };
+  }
+  function makeNode(id, tagName = 'div') {
+    const listeners = {};
+    return {
+      id,
+      tagName: tagName.toUpperCase(),
+      value: '',
+      checked: false,
+      disabled: false,
+      href: '#',
+      textContent: '',
+      classList: makeClassList(),
+      addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+      dispatchEvent(evt) {
+        const e = Object.assign({ preventDefault() {}, target: this }, evt);
+        for (const fn of listeners[evt.type] || []) fn(e);
+      },
+      focus() {},
+      closest() { return null; },
+      querySelectorAll() { return []; }
+    };
+  }
+  for (const m of html.matchAll(/<([a-zA-Z0-9]+)[^>]*\bid="([^"]+)"/g)) {
+    elements.set(m[2], makeNode(m[2], m[1]));
+  }
+  const docListeners = {};
+  let fakeWebEndpointCalled = false;
+  let authObserver = null;
+  const mockWebUser = {
+    uid: 'u_web_donor',
+    email: 'gau_bhakt@example.com',
+    providerData: [{ providerId: 'password' }],
+    getIdToken: async () => 'test_jwt_web',
+    getIdTokenResult: async () => ({ claims: {} }),
+    reauthenticateWithCredential: async () => ({ user: mockWebUser })
+  };
+  const fakeAuth = {
+    currentUser: null,
+    signInWithPopup: async () => {
+      fakeAuth.currentUser = mockWebUser;
+      if (authObserver) authObserver(mockWebUser);
+      return { user: mockWebUser };
+    },
+    signInWithEmailAndPassword: async (_email, _pwd) => {
+      fakeAuth.currentUser = mockWebUser;
+      if (authObserver) authObserver(mockWebUser);
+      return { user: mockWebUser };
+    },
+    signOut: async () => {
+      fakeAuth.currentUser = null;
+      if (authObserver) authObserver(null);
+    },
+    onAuthStateChanged: (cb) => {
+      authObserver = cb;
+    }
+  };
+
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    URL,
+    window: null,
+    __JBGS_FIREBASE_WEB_CONFIG__: { recaptchaSiteKey: '6LcTestEnterpriseSiteKey123' },
+    firebase: {
+      apps: [{}],
+      auth: Object.assign(function () { return fakeAuth; }, {
+        GoogleAuthProvider: function () {},
+        EmailAuthProvider: {
+          credential: (e, p) => ({ email: e, password: p })
+        }
+      }),
+      appCheck: function () {
+        return {
+          activate: () => {},
+          getToken: async () => ({ token: 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ3ZWIifQ.signature1234567890' })
+        };
+      }
+    },
+    document: {
+      documentElement: { lang: 'hi' },
+      head: { appendChild() {} },
+      body: { classList: makeClassList() },
+      title: '',
+      getElementById: (id) => elements.get(id) || null,
+      createElement: (tag) => makeNode('dyn_' + tag, tag),
+      addEventListener: (t, fn) => { (docListeners[t] ||= []).push(fn); }
+    },
+    fetch: async (url) => {
+      if (String(url).endsWith('/deleteUserAccount')) {
+        fakeWebEndpointCalled = true;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, status: 'COMPLETED', jobId: 'JOB_WEB_SUCCESS_99' })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+    navigator: { onLine: true },
+    history: {
+      pushState(_s, _t, url) {
+        sandbox.location.pathname = String(url);
+      },
+      replaceState() {}
+    },
+    addEventListener() {},
+    location: { pathname: '/delete-account', search: '', href: 'https://gen-lang-client-0821187064.web.app/delete-account' },
+    encodeURIComponent,
+    decodeURIComponent
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(appJsCode, sandbox);
+  for (const fn of docListeners.DOMContentLoaded || []) await fn();
+
+  // A. Standalone Web portal initially renders Signed-Out View with Impact Disclosure
+  assert.equal(elements.get('deleteAccountSection').classList.contains('hidden'), false);
+  assert.equal(elements.get('delSignedOutCard').classList.contains('hidden'), false);
+  assert.equal(elements.get('delSignedInCard').classList.contains('hidden'), true);
+  assert.equal(elements.get('delOutcomeCard').classList.contains('hidden'), true);
+  assert.ok(elements.get('delDeletedHeading').textContent.includes('हटाया'));
+  assert.ok(elements.get('delPreservedHeading').textContent.includes('सुरक्षित'));
+
+  // B. Sign in with Email and Password
+  elements.get('delEmailInput').value = 'gau_bhakt@example.com';
+  elements.get('delPasswordInput').value = 'password123';
+  await elements.get('delEmailAuthForm').dispatchEvent({ type: 'submit' });
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(elements.get('delSignedOutCard').classList.contains('hidden'), true);
+  assert.equal(elements.get('delSignedInCard').classList.contains('hidden'), false);
+  assert.equal(elements.get('delUserEmailText').textContent, 'gau_bhakt@example.com');
+  assert.equal(elements.get('delReauthPasswordWrap').classList.contains('hidden'), false);
+  assert.equal(elements.get('delConfirmBox').classList.contains('hidden'), true);
+
+  // C. Enter password and verify
+  elements.get('delReauthPasswordInput').value = 'secret_gau_pass';
+  await elements.get('delReauthPasswordBtn').dispatchEvent({ type: 'click' });
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(elements.get('delReauthVerifiedBanner').classList.contains('hidden'), false);
+  assert.equal(elements.get('delConfirmBox').classList.contains('hidden'), false);
+  assert.equal(elements.get('delExecuteBtn').disabled, true, 'Execute button must be disabled until checked');
+
+  // D. Check final warning checkbox and execute
+  elements.get('delConfirmCheckbox').checked = true;
+  elements.get('delConfirmCheckbox').dispatchEvent({ type: 'change' });
+  assert.equal(elements.get('delExecuteBtn').disabled, false, 'Execute button must be enabled when checked');
+
+  // Execute deletion -> 200 COMPLETED -> signs out and displays outcome card
+  await elements.get('delExecuteBtn').dispatchEvent({ type: 'click' });
+  await new Promise((r) => setTimeout(r, 30));
+
+  assert.equal(fakeWebEndpointCalled, true);
+  assert.equal(elements.get('delOutcomeCard').classList.contains('hidden'), false);
+  assert.equal(elements.get('delOutcomeCard').classList.contains('del-outcome-success'), true);
+  assert.equal(elements.get('delOutcomeJobVal').textContent, 'JOB_WEB_SUCCESS_99');
+  assert.equal(elements.get('delSignedInCard').classList.contains('hidden'), true);
+  assert.equal(elements.get('delSignedOutCard').classList.contains('hidden'), true);
+
+  // E. Language switch toggles outcome card labels cleanly
+  elements.get('langEnBtn').dispatchEvent({ type: 'click' });
+  assert.equal(elements.get('delOutcomeTitle').textContent, 'Account Permanently Deleted');
+  elements.get('langHiBtn').dispatchEvent({ type: 'click' });
+  assert.equal(elements.get('delOutcomeTitle').textContent, 'खाता सफलतापूर्वक हटा दिया गया');
+  elements.get('langEnBtn').dispatchEvent({ type: 'click' });
+  assert.equal(elements.get('delOutcomeTitle').textContent, 'Account Permanently Deleted');
+  elements.get('langHiBtn').dispatchEvent({ type: 'click' });
+  assert.equal(elements.get('delOutcomeTitle').textContent, 'खाता सफलतापूर्वक हटा दिया गया');
+});
+
 

@@ -27,6 +27,9 @@
         <a id="navPrivacyBtn" href="/privacy-policy" class="btn btn-outline btn-small">
           <span id="navPrivacyText">गोपनीयता नीति</span>
         </a>
+        <a id="navDeleteAccountBtn" href="/delete-account" class="btn btn-outline btn-small">
+          <span id="navDeleteAccountText">खाता हटाएँ</span>
+        </a>
         <button id="backHomeNavBtn" type="button" class="btn btn-outline btn-small hidden">
           <span id="backHomeNavText">होम डैशबोर्ड</span>
         </button>
@@ -174,7 +177,10 @@
           <span id="homeFooterAddress">ग्राम – मेहदोरा, विकासखंड – पोरसा, जिला – मुरैना, मध्य प्रदेश, भारत।</span>
         </div>
         <span id="homeFooterTag" class="home-footer-tag">सुरक्षित डिजिटल गौवंश पहचान एवं प्रबंधन पोर्टल</span>
-        <a id="homePrivacyLink" href="/privacy-policy" class="home-footer-privacy-link">गोपनीयता नीति (Privacy Policy)</a>
+        <div class="upi-action-row">
+          <a id="homePrivacyLink" href="/privacy-policy" class="home-footer-privacy-link">गोपनीयता नीति (Privacy Policy)</a>
+          <a id="homeDeleteAccountLink" href="/delete-account" class="home-footer-privacy-link">खाता हटाएँ (Delete Account)</a>
+        </div>
       </footer>
     </section>
 
@@ -700,8 +706,10 @@
             </article>
 
             <article class="privacy-section-card full-span">
-              <h2>11. डेटा सुरक्षा एवं डेटा हटाने (Deletion) का अनुरोध</h2>
-              <p>क्लाउड डेटा Firebase प्रोजेक्ट <code>gen-lang-client-0821187064</code> पर Firebase Authentication, App Check और Firestore/Storage Security Rules के माध्यम से सुरक्षित रखा जाता है, जबकि स्थानीय सेटिंग्स आपके डिवाइस पर रहती हैं। वर्तमान में ऐप के अंदर स्वचालित 'Delete Account' बटन उपलब्ध नहीं है। यदि आप अपने खाते, दान विवरण या व्यक्तिगत डेटा की समीक्षा, सुधार या विलोपन (Deletion) का अनुरोध करना चाहते हैं, तो कृपया नीचे दिए गए आधिकारिक समिति संपर्क माध्यमों पर संपर्क करें।</p>
+              <h2>11. डेटा सुरक्षा एवं स्व-सेवा खाता हटाना (Account Deletion)</h2>
+              <p>क्लाउड डेटा Firebase प्रोजेक्ट <code>gen-lang-client-0821187064</code> पर Firebase Authentication, App Check और Firestore/Storage Security Rules द्वारा सुरक्षित रहता है, जबकि ऐप सेटिंग्स आपके डिवाइस पर रहती हैं। अब आप Android ऐप की <strong>Profile Settings → "मेरा खाता हटाएँ"</strong> से अथवा सीधे वेबसाइट <a id="privacyDeleteLinkHi" class="privacy-contact-link" href="/delete-account">https://gen-lang-client-0821187064.web.app/delete-account</a> पर जाकर स्वयं अपना खाता हटा सकते हैं।</p>
+              <p><strong>चरण 1 (PUBLIC और STAFF):</strong> Google Sign-In या ईमेल/पासवर्ड से ताज़ा पुनः सत्यापन (Re-authentication) के बाद आपका Firebase Auth खाता, <code>/users/{uid}</code> प्रोफ़ाइल, व्यक्तिगत सूचनाएं (<code>targetUid</code>) और सूचनाओं से आपके UID संदर्भ (तथा STAFF के लिए आपकी अपनी <code>staffAccounts/{uid}</code> व <code>staffInvites</code> पहुँच) स्थायी रूप से हटा दिए जाते हैं। सुरक्षा कारणों से <strong>ADMIN</strong> खातों का विलोपन व स्वामित्व हस्तांतरण चरण 1 में उपलब्ध नहीं है।</p>
+              <p><strong>सुरक्षित रहने वाले संस्थागत अभिलेख:</strong> गौशाला लेखा पारदर्शिता व रिकॉर्ड अखंडता हेतु पुराने दान (<code>donations</code>), रसीदें, भुगतान आदेश, वित्तीय व ऑडिट लॉग, गौवंश प्रोफ़ाइल, QR कोड, अपलोड की गई फोटो, स्वास्थ्य/चारा रिकॉर्ड, गोद आवेदन, उत्पाद ऑर्डर तथा कर्मचारी कार्य लॉग सुरक्षित रखे जाते हैं। सर्वर पर विलोपन जॉब स्थिति अस्थायी रूप से बिना ईमेल/फ़ोन के सहेजी जाती है और पूर्ण होने के बाद निर्धारित समयावधि में स्वतः समाप्त हो जाती है।</p>
             </article>
 
             <div class="privacy-contact-box full-span">
@@ -771,8 +779,10 @@
             </article>
 
             <article class="privacy-section-card full-span">
-              <h2>11. Data Storage, Security & Deletion Requests</h2>
-              <p>Cloud records are stored on Google Firebase project <code>gen-lang-client-0821187064</code> protected by Firebase Authentication, App Check, and Firestore/Storage Security Rules, while UI preferences reside locally on your device. An automated in-app self-service "Delete Account" button is not yet implemented. To request access, correction, or deletion of your account or personal data, please contact Jay Bhole Gosala Samiti using the official details below.</p>
+              <h2>11. Data Security &amp; Self-Service Account Deletion</h2>
+              <p>Cloud records remain stored on Google Firebase project <code>gen-lang-client-0821187064</code> protected by Firebase Authentication, App Check, and Firestore/Storage Security Rules, while UI preferences reside locally on your device. You can permanently delete your account via <strong>Profile Settings → "Delete My Account"</strong> in the Android app or directly on our standalone web portal at <a id="privacyDeleteLinkEn" class="privacy-contact-link" href="/delete-account">https://gen-lang-client-0821187064.web.app/delete-account</a>.</p>
+              <p><strong>Phase 1 Scope (PUBLIC &amp; STAFF):</strong> After fresh Google or Email/Password re-authentication, we permanently delete your Firebase Authentication login, your <code>/users/{uid}</code> profile, personal notifications targeting your UID, UID references inside notifications (and for STAFF, your own <code>staffAccounts/{uid}</code> &amp; <code>staffInvites</code> access). For institutional continuity, self-service deletion and ownership transfer for <strong>ADMIN</strong> accounts are disabled in Phase 1.</p>
+              <p><strong>Institutional Records Preserved:</strong> To maintain financial transparency and goshala audit accountability, existing donations, official receipts, payment orders/transactions, audit logs, cattle profiles, QR codes, uploaded photos, health/fodder logs, sponsorships, product orders, and staff operational history remain intact. Temporary deletion job state stores no raw email/phone and auto-expires on the server via Firestore TTL.</p>
             </article>
 
             <div class="privacy-contact-box full-span">
@@ -786,6 +796,158 @@
                 <li><strong>Address:</strong> Village Mehdora, Tehsil Porsa, District Morena, Madhya Pradesh, India. (ग्राम मेहदोरा, तहसील पोरसा, जिला मुरैना, मध्य प्रदेश, भारत।)</li>
                 <li><strong>Web Policy URL:</strong> <code>https://gen-lang-client-0821187064.web.app/privacy-policy</code></li>
               </ul>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SECURE ACCOUNT DELETION PAGE (/delete-account)            -->
+    <!-- ========================================================= -->
+    <section id="deleteAccountSection" class="privacy-page hidden" aria-label="Account Deletion Portal">
+      <article class="hero-card">
+        <div class="hero-header">
+          <div class="pvc-org-group">
+            <img
+              class="hero-logo"
+              src="/assets/goshala-logo.jpg"
+              alt="जय भोले गौशाला समिति लोगो"
+            />
+            <div class="hero-org-text">
+              <span id="delPortalBadge" class="hero-badge">सुरक्षित खाता विलोपन • Secure Account Deletion</span>
+              <h1 id="delHeroTitle">जय भोले गौशाला समिति — मेरा खाता हटाएँ</h1>
+              <p id="delHeroSub" class="hero-slogan-main">बिना Android ऐप इंस्टॉल किए सीधे इस वेब पेज से अपना PUBLIC या STAFF खाता सुरक्षित रूप से हटाएँ।</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="pvc-ribbon">
+          <span class="verified-pill">
+            <span class="verified-dot" aria-hidden="true"></span>
+            <span id="delTrustPill">Firebase Auth + App Check पुनः सत्यापन आवश्यक</span>
+          </span>
+          <span id="delUrlChip" class="sponsor-pill">https://gen-lang-client-0821187064.web.app/delete-account</span>
+        </div>
+
+        <div class="privacy-body">
+          <!-- What is Deleted vs Preserved Disclosure -->
+          <div class="del-auth-grid">
+            <article class="del-card del-impact-delete">
+              <h2 id="delDeletedHeading">क्या स्थायी रूप से हटाया जाएगा</h2>
+              <p id="delDeletedBody" class="donate-notice-text">• आपका Firebase Authentication लॉगिन खाता<br />• <code>/users/{uid}</code> प्रोफ़ाइल व व्यक्तिगत सूचनाएं<br />• STAFF उपयोगकर्ता की अपनी <code>staffAccounts</code> / <code>staffInvites</code> पहुँच</p>
+            </article>
+            <article class="del-card del-impact-preserve">
+              <h2 id="delPreservedHeading">क्या सुरक्षित रखा जाएगा</h2>
+              <p id="delPreservedBody" class="donate-notice-text">• सभी दान रिकॉर्ड, रसीदें व भुगतान लेन-देन<br />• गौवंश प्रोफ़ाइल, QR कोड, फोटो व स्वास्थ्य/चारा लॉग<br />• गौशाला ऑडिट लॉग, गोद अनुरोध व उत्पाद ऑर्डर</p>
+            </article>
+          </div>
+
+          <div id="delPhaseNotice" class="donate-alert">
+            चरण 1 नियम: केवल PUBLIC और STAFF उपयोगकर्ता ही स्वयं खाता हटा सकते हैं। ADMIN खातों का विलोपन व स्वामित्व हस्तांतरण सुरक्षा कारणों से अभी उपलब्ध नहीं है।
+          </div>
+
+          <!-- Signed-out Authentication Options (Google + Email/Password) -->
+          <div id="delSignedOutCard" class="del-card">
+            <h2 id="delSignedOutTitle">1. अपने खाते में साइन-इन करें</h2>
+            <p id="delSignedOutDesc" class="donate-notice-text">खाता हटाने के लिए कृपया उसी Google या ईमेल/पासवर्ड खाते से साइन-इन करें जिसे आप हटाना चाहते हैं।</p>
+
+            <button id="delGoogleSignInBtn" type="button" class="btn btn-primary">
+              Google से साइन-इन करें
+            </button>
+
+            <div class="del-divider"><span id="delOrDividerText">या ईमेल व पासवर्ड से लॉगिन करें</span></div>
+
+            <form id="delEmailAuthForm" class="donate-form-col" novalidate>
+              <div class="donate-form-grid">
+                <div class="donate-field">
+                  <label for="delEmailInput" id="delEmailLabel">ईमेल पता *</label>
+                  <input id="delEmailInput" type="email" maxlength="120" class="donate-input" placeholder="name@example.com" required />
+                </div>
+                <div class="donate-field">
+                  <label for="delPasswordInput" id="delPasswordLabel">पासवर्ड *</label>
+                  <input id="delPasswordInput" type="password" maxlength="128" class="donate-input" placeholder="अपना पासवर्ड दर्ज करें" required />
+                </div>
+              </div>
+              <button id="delEmailSignInBtn" type="submit" class="btn btn-saffron">
+                ईमेल और पासवर्ड से साइन-इन करें
+              </button>
+            </form>
+          </div>
+
+          <!-- Signed-in Re-authentication & Confirmation Card -->
+          <div id="delSignedInCard" class="del-card hidden">
+            <div class="don-auth-banner don-auth-ready">
+              <div class="don-auth-copy">
+                <strong id="delUserBadgeTitle">सक्रिय खाता</strong>
+                <span id="delUserEmailText" class="donate-notice-text">--</span>
+                <span id="delUserProviderBadge" class="donate-notice-text"></span>
+              </div>
+              <div class="don-auth-actions">
+                <button id="delSignOutBtn" type="button" class="btn btn-outline btn-small">साइन-आउट</button>
+              </div>
+            </div>
+
+            <!-- Admin Blocked Banner -->
+            <div id="delAdminBlockedCard" class="del-outcome-box del-outcome-danger hidden" role="alert">
+              <strong id="delAdminBlockedTitle">ADMIN खाता विलोपन चरण 1 में बंद है</strong>
+              <p id="delAdminBlockedBody" class="donate-notice-text">प्रशासक (ADMIN) खातों को हटाना और स्वामित्व हस्तांतरण सुरक्षा कारणों से चरण 1 में अनुमत नहीं है। केवल PUBLIC और STAFF खाते स्वयं हटाए जा सकते हैं।</p>
+            </div>
+
+            <!-- Eligible Account Flow (Reauth + Final Confirmation) -->
+            <div id="delEligibleFlowBox" class="donate-form-col">
+              <h2 id="delReauthHeading">2. ताज़ा पुनः सत्यापन (Fresh Re-authentication)</h2>
+              <p id="delReauthDesc" class="donate-notice-text">सुरक्षा के लिए अंतिम विलोपन से ठीक पहले अपनी पहचान दोबारा सत्यापित करें (लॉगिन आयु 5 मिनट से कम होनी चाहिए)।</p>
+
+              <div id="delReauthVerifiedBanner" class="donate-alert don-auth-ready hidden" role="status">
+                <span id="delReauthVerifiedText">पहचान अभी पुनः सत्यापित हो गई ✓ — नीचे अंतिम पुष्टि करें।</span>
+              </div>
+
+              <div id="delReauthPasswordWrap" class="donate-form-col hidden">
+                <div class="donate-field">
+                  <label for="delReauthPasswordInput" id="delReauthPasswordLabel">वर्तमान पासवर्ड दोबारा दर्ज करें *</label>
+                  <input id="delReauthPasswordInput" type="password" maxlength="128" class="donate-input" placeholder="वर्तमान पासवर्ड" />
+                </div>
+                <button id="delReauthPasswordBtn" type="button" class="btn btn-primary">
+                  पासवर्ड पुनः सत्यापित करें
+                </button>
+              </div>
+
+              <div id="delReauthGoogleWrap" class="hidden">
+                <button id="delReauthGoogleBtn" type="button" class="btn btn-primary">
+                  Google से अभी पुनः सत्यापन करें
+                </button>
+              </div>
+
+              <!-- Explicit Final Warning & Confirm Step -->
+              <div id="delConfirmBox" class="del-outcome-box del-outcome-warn hidden">
+                <h3 id="delConfirmWarningTitle">3. अंतिम चेतावनी — यह कार्रवाई वापस नहीं ली जा सकती</h3>
+                <p id="delConfirmWarningBody" class="donate-notice-text">बटन दबाने पर आपका Firebase खाता और व्यक्तिगत प्रोफ़ाइल हमेशा के लिए हटा दिए जाएंगे। पुराने दान, रसीदें, भुगतान व गौवंश रिकॉर्ड सुरक्षित रहेंगे।</p>
+                <label class="anon-toggle-row">
+                  <input id="delConfirmCheckbox" type="checkbox" />
+                  <span id="delConfirmCheckLabel">मैं समझता/समझती हूँ कि मेरा खाता स्थायी रूप से हटा दिया जाएगा।</span>
+                </label>
+                <button id="delExecuteBtn" type="button" class="btn btn-danger" disabled>
+                  हाँ, मेरा खाता स्थायी रूप से हटाएँ
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <p id="delFormError" class="lookup-error hidden" role="alert"></p>
+
+          <!-- Server Outcome Card (Completed / Pending Retryable / Escalated / Error) -->
+          <div id="delOutcomeCard" class="del-outcome-box hidden" aria-live="polite">
+            <h2 id="delOutcomeTitle">--</h2>
+            <p id="delOutcomeBody" class="donate-notice-text">--</p>
+            <div id="delOutcomeJobRow" class="detail-cell hidden">
+              <div class="detail-label" id="delOutcomeJobLabel">Reference / Job ID</div>
+              <div id="delOutcomeJobVal" class="detail-value">--</div>
+            </div>
+            <div class="upi-action-row no-print">
+              <button id="delRetryBtn" type="button" class="btn btn-danger btn-small hidden">पुनः प्रयास करें</button>
+              <button id="delResetFlowBtn" type="button" class="btn btn-outline btn-small hidden">दूसरे खाते से लॉगिन करें</button>
+              <a id="delOutcomeHomeBtn" href="/" class="btn btn-primary btn-small">होम डैशबोर्ड पर जाएं</a>
             </div>
           </div>
         </div>

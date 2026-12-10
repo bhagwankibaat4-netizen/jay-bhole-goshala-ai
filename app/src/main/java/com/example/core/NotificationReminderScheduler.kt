@@ -332,6 +332,14 @@ object NotificationReminderScheduler {
             .apply()
     }
 
+    fun clearAllDataForAccountDeletion(context: Context) {
+        cancelAllScheduledReminders(context)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .apply()
+    }
+
     /**
      * Handles an incoming AlarmManager trigger from [ReminderAlarmReceiver].
      * Guarantees anti-duplicate execution per occurrence, posts the Android system notification

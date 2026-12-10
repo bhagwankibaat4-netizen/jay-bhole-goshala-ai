@@ -71,4 +71,10 @@ class PreferencesManager(private val context: Context) {
             prefs[keyVetPhone] = phone.trim().take(20)
         }
     }
+
+    suspend fun clearAllForAccountDeletion() {
+        context.gosalaDataStore.edit { prefs ->
+            prefs.clear()
+        }
+    }
 }

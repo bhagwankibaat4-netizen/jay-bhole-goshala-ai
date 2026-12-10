@@ -14,6 +14,11 @@ const {
   reconcileOrRefundDonation,
   checkDonationPaymentStatus
 } = require('./donations-payments.js');
+const {
+  deleteUserAccount,
+  retryFailedAccountDeletions,
+  recoverAccountDeletionJob
+} = require('./account-deletion.js');
 
 exports.testGeminiConnection = testGeminiConnection;
 exports.createDonationOrder = createDonationOrder;
@@ -22,3 +27,6 @@ exports.razorpayWebhook = razorpayWebhook;
 exports.submitUpiOrManualDonation = submitUpiOrManualDonation;
 exports.reconcileOrRefundDonation = reconcileOrRefundDonation;
 exports.checkDonationPaymentStatus = checkDonationPaymentStatus;
+exports.deleteUserAccount = deleteUserAccount;
+exports.retryFailedAccountDeletions = retryFailedAccountDeletions;
+exports.recoverAccountDeletionJob = recoverAccountDeletionJob;

@@ -37,10 +37,15 @@ import com.example.core.GosalaBrand
 import com.example.core.QrAndExportUtils
 import com.example.core.str
 import com.example.data.model.*
+import com.example.data.repository.AccountAuthProviderKind
+import com.example.data.repository.AccountDeletionResult
+import com.example.ui.auth.AuthActionResult
+import com.example.ui.components.AccountDeletionFlowDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GosalaOfficialLogo
 import com.example.ui.components.PrivacyPolicyDialog
 import com.example.ui.components.PrivacyPolicyInfo
+import com.example.ui.components.ProfileAccountDeletionCard
 import com.example.ui.components.RoleBadgeChip
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.DataUiState
@@ -356,14 +361,52 @@ fun ProfileSettingsScreen(
     onSetLanguage: (AppLanguage) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onOpenReports: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    supportedAuthProviders: Set<AccountAuthProviderKind> = setOf(
+        AccountAuthProviderKind.GOOGLE,
+        AccountAuthProviderKind.PASSWORD
+    ),
+    onReauthWithPassword: suspend (String) -> AuthActionResult = {
+        AuthActionResult.Failure("पुनः सत्यापन सेवा उपलब्ध नहीं है।", "Re-authentication unavailable.")
+    },
+    onReauthWithGoogle: suspend () -> AuthActionResult = {
+        AuthActionResult.Failure("Google पुनः सत्यापन सेवा उपलब्ध नहीं है।", "Google re-authentication unavailable.")
+    },
+    onExecuteAccountDeletion: suspend () -> AccountDeletionResult = {
+        AccountDeletionResult.Failure(
+            httpStatus = 503,
+            errorCode = "SERVICE_UNAVAILABLE",
+            messageHi = "खाता हटाने की सेवा अभी कॉन्फ़िगर नहीं है।",
+            messageEn = "Account deletion service is not configured."
+        )
+    },
+    onImmediateLocalWipeOnAuthLock: suspend (AccountDeletionResult) -> Unit = {},
+    onFinalizeExitToLogin: (AccountDeletionResult) -> Unit = { onSignOut() }
 ) {
     var showPrivacyPolicy by remember { mutableStateOf(false) }
+    var showAccountDeletionDialog by remember { mutableStateOf(false) }
 
     if (showPrivacyPolicy) {
         PrivacyPolicyDialog(
             initialLanguage = language,
             onDismiss = { showPrivacyPolicy = false }
+        )
+    }
+
+    if (showAccountDeletionDialog && session.role != UserRole.ADMIN) {
+        AccountDeletionFlowDialog(
+            language = language,
+            session = session,
+            supportedAuthProviders = supportedAuthProviders,
+            onReauthWithPassword = onReauthWithPassword,
+            onReauthWithGoogle = onReauthWithGoogle,
+            onExecuteAccountDeletion = onExecuteAccountDeletion,
+            onImmediateLocalWipeOnAuthLock = onImmediateLocalWipeOnAuthLock,
+            onFinalizeExitToLogin = { res ->
+                showAccountDeletionDialog = false
+                onFinalizeExitToLogin(res)
+            },
+            onDismiss = { showAccountDeletionDialog = false }
         )
     }
 
@@ -611,6 +654,15 @@ fun ProfileSettingsScreen(
                     )
                 }
             }
+        }
+
+        // Account Deletion Card (Phase 1: PUBLIC & STAFF self-service; ADMIN blocked)
+        item {
+            ProfileAccountDeletionCard(
+                language = language,
+                role = session.role,
+                onOpenDeleteFlow = { showAccountDeletionDialog = true }
+            )
         }
 
         // Sign Out Button

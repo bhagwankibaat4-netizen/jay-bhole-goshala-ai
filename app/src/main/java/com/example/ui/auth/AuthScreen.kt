@@ -70,7 +70,8 @@ fun AuthScreen(
     isResolvingSession: Boolean,
     onAuthSuccess: () -> Unit,
     onAuthAttemptStart: (LoginPortal?) -> Unit = {},
-    emailAuthGateway: EmailAuthGateway? = null
+    emailAuthGateway: EmailAuthGateway? = null,
+    externalSuccessBanner: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -299,7 +300,8 @@ fun AuthScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            if (!successBanner.isNullOrBlank()) {
+            val displayedSuccessBanner = successBanner ?: externalSuccessBanner
+            if (!displayedSuccessBanner.isNullOrBlank()) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -314,7 +316,7 @@ fun AuthScreen(
                         Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ForestGreen)
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = successBanner!!,
+                            text = displayedSuccessBanner,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -621,5 +623,62 @@ fun onGoogleSignInClicked(
             Log.e(TAG, "Google Sign-In failed", e)
             onAuthError(e.localizedMessage ?: "Sign in failed")
         }
+    }
+}
+
+suspend fun requestFreshGoogleIdTokenForReauth(
+    context: Context,
+    credentialManager: CredentialManager,
+    language: AppLanguage
+): Result<String> {
+    val clientId = resolveDefaultWebClientId(context)
+        ?: return Result.failure(
+            IllegalStateException(
+                str(
+                    language,
+                    "Google Sign-In कॉन्फ़िगरेशन उपलब्ध नहीं है (default_web_client_id)।",
+                    "Google Sign-In configuration missing (default_web_client_id)."
+                )
+            )
+        )
+    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+    val request = GetCredentialRequest.Builder().addCredentialOption(signInOption).build()
+    return try {
+        val activityContext = context as? Activity ?: context
+        val cred = credentialManager.getCredential(activityContext, request).credential
+        if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            val idToken = GoogleIdTokenCredential.createFrom(cred.data).idToken
+            if (idToken.isBlank()) {
+                Result.failure(
+                    IllegalStateException(
+                        str(language, "Google टोकन प्राप्त नहीं हुआ।", "Could not retrieve Google ID token.")
+                    )
+                )
+            } else {
+                Result.success(idToken)
+            }
+        } else {
+            Result.failure(
+                IllegalStateException(
+                    str(language, "अमान्य Google क्रेडेंशियल प्रकार।", "Unexpected Google credential type.")
+                )
+            )
+        }
+    } catch (_: GetCredentialCancellationException) {
+        Result.failure(
+            IllegalStateException(
+                str(language, "Google पुनः सत्यापन रद्द कर दिया गया।", "Google re-authentication was cancelled.")
+            )
+        )
+    } catch (e: Exception) {
+        Result.failure(
+            IllegalStateException(
+                e.localizedMessage ?: str(
+                    language,
+                    "Google पुनः सत्यापन पूरा नहीं हो सका।",
+                    "Google re-authentication failed."
+                )
+            )
+        )
     }
 }
