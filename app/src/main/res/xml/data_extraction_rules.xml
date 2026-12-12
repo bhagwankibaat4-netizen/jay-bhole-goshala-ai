@@ -1,19 +1,19 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Data Extraction Rules for API 31+ (Android 12+).
+   Strict allowlist: backs up and transfers ONLY non-sensitive UI preferences (DataStore gosala_prefs).
+   Because <include> enables allowlist-only mode, all sharedpref files (login/auth/AppCheck/Installations tokens,
+   gosala_reminder_store.xml), local databases, external storage, and temporary/exported files (exports/) are automatically excluded.
 -->
 <data-extraction-rules>
-    <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include
+            domain="file"
+            path="datastore/gosala_prefs.preferences_pb" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <include
+            domain="file"
+            path="datastore/gosala_prefs.preferences_pb" />
     </device-transfer>
-    -->
 </data-extraction-rules>

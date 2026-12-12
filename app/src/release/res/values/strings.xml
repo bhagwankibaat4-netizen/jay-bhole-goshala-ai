@@ -1,0 +1,4 @@
+<resources>
+    <!-- Intentionally blank while USE_LIVE_ADS = false; replaced when live AdMob App ID is configured -->
+    <string name="admob_app_id" translatable="false"></string>
+</resources>

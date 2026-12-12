@@ -667,6 +667,7 @@ class NotificationsAndRemindersRobolectricTest {
         val shadowNm = Shadows.shadowOf(nm)
         assertEquals(1, shadowNm.allNotifications.size)
         val posted = shadowNm.allNotifications.first()
+        assertEquals(R.drawable.ic_notification_gosala, posted.smallIcon.resId)
         assertTrue(posted.extras.getString("android.title").orEmpty().contains("सुबह 8 बजे टीकाकरण रिमाइंडर"))
         assertTrue(posted.extras.getString("android.text").orEmpty().contains("जिम्मेदार: स्टाफ मोहन"))
 

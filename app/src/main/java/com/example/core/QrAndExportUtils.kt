@@ -1,5 +1,6 @@
 package com.example.core
 
+import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -858,7 +859,9 @@ object QrAndExportUtils {
     fun shareDigitalCowCardOnWhatsApp(context: Context, cattle: Cattle, language: AppLanguage) {
         val message = buildDigitalCowWhatsAppText(cattle, language)
         val encoded = URLEncoder.encode(message, "UTF-8")
-        val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/?text=$encoded"))
+        val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/?text=$encoded")).apply {
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         try {
             context.startActivity(waIntent)
         } catch (_: Exception) {
@@ -866,19 +869,22 @@ object QrAndExportUtils {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, message)
             }
-            context.startActivity(
-                Intent.createChooser(
-                    fallback,
-                    str(language, "डिजिटल गौ कार्ड शेयर करें", "Share Digital Cow ID Card")
-                )
-            )
+            val chooser = Intent.createChooser(
+                fallback,
+                str(language, "डिजिटल गौ कार्ड शेयर करें", "Share Digital Cow ID Card")
+            ).apply {
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(chooser) }
         }
     }
 
     fun openDigitalCowCardInBrowser(context: Context, cattle: Cattle) {
         val url = resolvePublicCattleQrUrl(cattle)
         if (!url.startsWith("https://", ignoreCase = true)) return
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         runCatching { context.startActivity(intent) }
     }
 
@@ -1019,7 +1025,10 @@ object QrAndExportUtils {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, chooserTitle))
+        val chooser = Intent.createChooser(intent, chooserTitle).apply {
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(chooser) }
     }
 
     /**
@@ -1262,13 +1271,19 @@ object QrAndExportUtils {
                 putExtra(Intent.EXTRA_TEXT, message)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(
-                Intent.createChooser(intent, str(language, "दान रसीद शेयर करें", "Share Donation Receipt"))
-            )
+            val chooser = Intent.createChooser(
+                intent,
+                str(language, "दान रसीद शेयर करें", "Share Donation Receipt")
+            ).apply {
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(chooser) }
             return
         }
         val encoded = URLEncoder.encode(message, "UTF-8")
-        val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/?text=$encoded"))
+        val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/?text=$encoded")).apply {
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         try {
             context.startActivity(waIntent)
         } catch (_: Exception) {
@@ -1276,12 +1291,13 @@ object QrAndExportUtils {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, message)
             }
-            context.startActivity(
-                Intent.createChooser(
-                    fallback,
-                    str(language, "दान रसीद शेयर करें", "Share Donation Receipt")
-                )
-            )
+            val chooser = Intent.createChooser(
+                fallback,
+                str(language, "दान रसीद शेयर करें", "Share Donation Receipt")
+            ).apply {
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(chooser) }
         }
     }
 
@@ -1390,8 +1406,12 @@ object QrAndExportUtils {
             putExtra(Intent.EXTRA_TEXT, caption)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(
-            Intent.createChooser(intent, str(language, "गौशाला दान QR कोड शेयर करें", "Share Goshala Donation QR Code"))
-        )
+        val chooser = Intent.createChooser(
+            intent,
+            str(language, "गौशाला दान QR कोड शेयर करें", "Share Goshala Donation QR Code")
+        ).apply {
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(chooser) }
     }
 }

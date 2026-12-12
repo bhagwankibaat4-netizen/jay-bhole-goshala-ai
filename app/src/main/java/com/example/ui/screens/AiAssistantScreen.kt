@@ -6,10 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
-import android.provider.MediaStore
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -885,21 +885,52 @@ fun AiAssistantScreen(
 
 private fun decodeScaledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {
     return try {
-        val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
-            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 decoder.isMutableRequired = true
+                val width = info.size.width
+                val height = info.size.height
+                val maxSide = maxOf(width, height)
+                if (maxSide > maxDim && maxSide > 0) {
+                    val ratio = maxDim.toFloat() / maxSide.toFloat()
+                    decoder.setTargetSize(
+                        (width * ratio).toInt().coerceAtLeast(1),
+                        (height * ratio).toInt().coerceAtLeast(1)
+                    )
+                }
             }
         } else {
-            @Suppress("DEPRECATION")
-            MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            }
+            val origW = boundsOpts.outWidth
+            val origH = boundsOpts.outHeight
+            if (origW <= 0 || origH <= 0) return null
+            var sampleSize = 1
+            while ((origW / sampleSize) > maxDim * 2 || (origH / sampleSize) > maxDim * 2) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return null
+            val maxSide = maxOf(raw.width, raw.height)
+            if (maxSide <= maxDim) return raw
+            val ratio = maxDim.toFloat() / maxSide.toFloat()
+            val scaled = Bitmap.createScaledBitmap(
+                raw,
+                (raw.width * ratio).toInt().coerceAtLeast(1),
+                (raw.height * ratio).toInt().coerceAtLeast(1),
+                true
+            )
+            if (scaled !== raw) raw.recycle()
+            scaled
         }
-        val width = raw.width
-        val height = raw.height
-        val maxSide = maxOf(width, height)
-        if (maxSide <= maxDim) return raw
-        val ratio = maxDim.toFloat() / maxSide.toFloat()
-        Bitmap.createScaledBitmap(raw, (width * ratio).toInt().coerceAtLeast(1), (height * ratio).toInt().coerceAtLeast(1), true)
     } catch (_: Exception) {
         null
     }

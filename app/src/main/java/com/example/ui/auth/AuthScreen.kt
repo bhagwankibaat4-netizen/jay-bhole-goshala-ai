@@ -31,6 +31,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.example.core.AppLanguage
 import com.example.core.GosalaBrand
@@ -408,6 +410,7 @@ fun AuthScreen(
                     onGoogleSignInClicked(
                         context = context,
                         credentialManager = credentialManager,
+                        language = language,
                         onAuthSuccess = {
                             isGoogleLoading = false
                             onAuthSuccess()
@@ -584,6 +587,10 @@ fun attemptAutoSignIn(
             } else {
                 onUnauthenticated()
             }
+        } catch (_: NoCredentialException) {
+            onUnauthenticated()
+        } catch (_: GetCredentialCancellationException) {
+            onUnauthenticated()
         } catch (_: Exception) {
             onUnauthenticated()
         }
@@ -596,11 +603,18 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {}
+    onAuthCancelled: () -> Unit = {},
+    language: AppLanguage = AppLanguage.HINDI
 ) {
     val clientId = resolveDefaultWebClientId(context)
     if (clientId == null) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+        onAuthError(
+            str(
+                language,
+                "Google Sign-In कॉन्फ़िगरेशन उपलब्ध नहीं है (default_web_client_id)।",
+                "Google Sign-In configuration missing: default_web_client_id not found."
+            )
+        )
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -614,14 +628,44 @@ fun onGoogleSignInClicked(
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
-                onAuthError("Unexpected credential type")
+                onAuthError(
+                    str(
+                        language,
+                        "अमान्य Google क्रेडेंशियल प्राप्त हुआ। कृपया पुनः प्रयास करें।",
+                        "Unexpected credential type returned by Google."
+                    )
+                )
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "No Google credential available on device: ${e.message}")
+            onAuthError(
+                str(
+                    language,
+                    "इस डिवाइस पर कोई Google खाता (Account) उपलब्ध नहीं है। कृपया डिवाइस Settings में Google खाता जोड़ें या ऊपर ईमेल और पासवर्ड से लॉगिन करें।",
+                    "No Google account is signed in on this device. Please add a Google account in device Settings or sign in with Email & Password above."
+                )
+            )
+        } catch (e: GetCredentialException) {
+            Log.w(TAG, "Google CredentialManager error: ${e.message}", e)
+            onAuthError(
+                e.localizedMessage?.takeIf { it.isNotBlank() } ?: str(
+                    language,
+                    "Google साइन-इन पूरा नहीं हो सका। कृपया पुनः प्रयास करें।",
+                    "Google Sign-In could not be completed. Please try again."
+                )
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed")
+            onAuthError(
+                e.localizedMessage?.takeIf { it.isNotBlank() } ?: str(
+                    language,
+                    "Google साइन-इन असफल रहा। कृपया इंटरनेट जाँचकर पुनः प्रयास करें।",
+                    "Sign in failed. Please check your connection and retry."
+                )
+            )
         }
     }
 }
@@ -670,10 +714,30 @@ suspend fun requestFreshGoogleIdTokenForReauth(
                 str(language, "Google पुनः सत्यापन रद्द कर दिया गया।", "Google re-authentication was cancelled.")
             )
         )
+    } catch (_: NoCredentialException) {
+        Result.failure(
+            IllegalStateException(
+                str(
+                    language,
+                    "इस डिवाइस पर कोई Google खाता उपलब्ध नहीं है। कृपया डिवाइस में वही Google खाता जोड़ें जिससे आपने लॉगिन किया था।",
+                    "No Google account is available on this device. Please add the signed-in Google account on this device."
+                )
+            )
+        )
+    } catch (e: GetCredentialException) {
+        Result.failure(
+            IllegalStateException(
+                e.localizedMessage?.takeIf { it.isNotBlank() } ?: str(
+                    language,
+                    "Google पुनः सत्यापन पूरा नहीं हो सका।",
+                    "Google re-authentication failed."
+                )
+            )
+        )
     } catch (e: Exception) {
         Result.failure(
             IllegalStateException(
-                e.localizedMessage ?: str(
+                e.localizedMessage?.takeIf { it.isNotBlank() } ?: str(
                     language,
                     "Google पुनः सत्यापन पूरा नहीं हो सका।",
                     "Google re-authentication failed."

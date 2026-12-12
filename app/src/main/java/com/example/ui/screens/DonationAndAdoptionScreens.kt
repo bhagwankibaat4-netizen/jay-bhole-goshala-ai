@@ -1,11 +1,15 @@
 package com.example.ui.screens
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
+import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -14,6 +18,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.Keep
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -2724,28 +2729,40 @@ private fun RazorpayStandardCheckoutDialog(
                         WebView(ctx).apply {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
                             addJavascriptInterface(
-                                object {
-                                    @JavascriptInterface
-                                    fun onSuccess(orderId: String, paymentId: String, signature: String) {
-                                        mainHandler.post { onPaymentSuccess(orderId, paymentId, signature) }
-                                    }
-
-                                    @JavascriptInterface
-                                    fun onError(code: String, description: String) {
-                                        mainHandler.post {
-                                            onPaymentFailed(listOf(code, description).filter { it.isNotBlank() }.joinToString(": "))
-                                        }
-                                    }
-
-                                    @JavascriptInterface
-                                    fun onDismiss() {
-                                        mainHandler.post { onDismiss() }
-                                    }
-                                },
+                                AndroidRazorpayBridge(
+                                    mainHandler = mainHandler,
+                                    onPaymentSuccess = onPaymentSuccess,
+                                    onPaymentFailed = onPaymentFailed,
+                                    onDismiss = onDismiss
+                                ),
                                 "AndroidRazorpayBridge"
                             )
                             webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?
+                                ): Boolean {
+                                    val url = request?.url ?: return false
+                                    return handleRazorpayWebViewUri(ctx, url, language)
+                                }
+
+                                override fun onReceivedSslError(
+                                    view: WebView?,
+                                    handler: SslErrorHandler?,
+                                    error: SslError?
+                                ) {
+                                    // Fail closed on TLS/SSL errors (Play Security requirement)
+                                    handler?.cancel()
+                                    loadError = str(
+                                        language,
+                                        "सुरक्षित SSL कनेक्शन सत्यापित नहीं हो सका। भुगतान विंडो सुरक्षा कारणों से रोक दी गई है।",
+                                        "Secure SSL connection could not be verified. Checkout halted for security."
+                                    )
+                                }
+
                                 override fun onReceivedError(
                                     view: WebView?,
                                     request: WebResourceRequest?,
@@ -2765,10 +2782,117 @@ private fun RazorpayStandardCheckoutDialog(
                             )
                         }
                     },
+                    onRelease = { webView ->
+                        runCatching {
+                            webView.stopLoading()
+                            webView.removeJavascriptInterface("AndroidRazorpayBridge")
+                            webView.clearHistory()
+                            webView.destroy()
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().weight(1f)
                 )
             }
         }
+    }
+}
+
+internal val EXTERNAL_PAYMENT_SCHEMES = setOf(
+    "upi",
+    "tez",
+    "gpay",
+    "phonepe",
+    "paytmmp",
+    "bhim",
+    "credpay",
+    "amazonpay"
+)
+
+internal fun isAllowedWebViewNavigationUri(uri: Uri?): Boolean {
+    val scheme = uri?.scheme?.trim()?.lowercase() ?: return false
+    return scheme == "https" || scheme == "http" || scheme == "about"
+}
+
+internal fun handleRazorpayWebViewUri(
+    context: Context,
+    uri: Uri,
+    language: AppLanguage
+): Boolean {
+    val scheme = uri.scheme?.trim()?.lowercase().orEmpty()
+    if (isAllowedWebViewNavigationUri(uri)) {
+        return false
+    }
+    if (scheme == "intent") {
+        val parsed = runCatching { Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME) }.getOrNull()
+        if (parsed != null) {
+            parsed.selector = null
+            parsed.component = null
+            if (context !is Activity) parsed.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val dataScheme = parsed.data?.scheme?.trim()?.lowercase().orEmpty()
+            val launched = if (dataScheme in EXTERNAL_PAYMENT_SCHEMES) {
+                runCatching { context.startActivity(parsed) }.isSuccess
+            } else {
+                false
+            }
+            if (!launched) {
+                val fallbackUrl = parsed.getStringExtra("browser_fallback_url")?.trim().orEmpty()
+                if (fallbackUrl.startsWith("https://", ignoreCase = true)) {
+                    val viewFallback = Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl)).apply {
+                        if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(viewFallback) }
+                } else {
+                    Toast.makeText(
+                        context,
+                        str(language, "संबंधित UPI ऐप इस डिवाइस पर नहीं मिला — अन्य भुगतान विकल्प चुनें", "UPI app not installed on this device — try another payment option"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+        return true
+    }
+    if (scheme in EXTERNAL_PAYMENT_SCHEMES) {
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+            .onFailure {
+                Toast.makeText(
+                    context,
+                    str(language, "इस डिवाइस पर UPI ऐप उपलब्ध नहीं है — कृपया UPI ID या कार्ड विकल्प चुनें", "No UPI app available on this device — please choose another payment option"),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        return true
+    }
+    // Block arbitrary/untrusted non-HTTP custom schemes inside Checkout WebView
+    return true
+}
+
+@Keep
+internal class AndroidRazorpayBridge(
+    private val mainHandler: Handler,
+    private val onPaymentSuccess: (orderId: String, paymentId: String, signature: String) -> Unit,
+    private val onPaymentFailed: (String) -> Unit,
+    private val onDismiss: () -> Unit
+) {
+    @JavascriptInterface
+    fun onSuccess(orderId: String, paymentId: String, signature: String) {
+        mainHandler.post { onPaymentSuccess(orderId, paymentId, signature) }
+    }
+
+    @JavascriptInterface
+    fun onError(code: String, description: String) {
+        mainHandler.post {
+            onPaymentFailed(listOf(code, description).filter { it.isNotBlank() }.joinToString(": "))
+        }
+    }
+
+    @JavascriptInterface
+    fun onDismiss() {
+        mainHandler.post { onDismiss() }
     }
 }
 

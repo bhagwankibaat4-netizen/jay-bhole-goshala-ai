@@ -1,21 +1,53 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# ProGuard / R8 rules for Jay Bhole Gosala Samiti Release builds
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve line numbers and source file attribute for readable Crashlytics / Play Console stack traces
+-keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Preserve @Keep annotated classes and members (Firestore POJOs, WebView bridge, etc.)
+-keep class androidx.annotation.Keep
+-keep @androidx.annotation.Keep class * { *; }
+-keepclassmembers class * {
+    @androidx.annotation.Keep *;
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# WebView JavascriptInterface (Razorpay Checkout bridge)
+-keepattributes JavascriptInterface
+-keep class com.example.ui.screens.AndroidRazorpayBridge { *; }
+-keepclassmembers class com.example.ui.screens.AndroidRazorpayBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# Firebase Firestore POJOs, enums, and serialization annotations
+-keep class com.example.data.model.** { *; }
+-keepclassmembers enum com.example.data.model.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+-keepclassmembers class * {
+    @com.google.firebase.firestore.PropertyName <fields>;
+    @com.google.firebase.firestore.PropertyName <methods>;
+    @com.google.firebase.firestore.DocumentId <fields>;
+    @com.google.firebase.firestore.ServerTimestamp <fields>;
+    @com.google.firebase.firestore.Exclude <fields>;
+}
+
+# Credential Manager & Google Identity Services (Google Sign-In)
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+
+# ZXing QR code generation and scanning
+-keep class com.google.zxing.** { *; }
+
+# CameraX & Android Speech Recognition callbacks
+-keep class androidx.camera.** { *; }
+-keep class * implements android.speech.RecognitionListener { *; }
+
+# Kotlinx Serialization (Navigation Compose @Serializable routes if used)
+-keepclassmembers class **$$serializer {
+    static ** INSTANCE;
+    kotlinx.serialization.KSerializer serializer(...);
+}

@@ -743,5 +743,33 @@ class DonationModuleRobolectricTest {
         assertEquals("jaybhole@sbi", lastSavedCfg?.upiVpa)
         composeRule.onAllNodesWithTag("save_payment_cfg_button").assertCountEquals(0)
     }
+
+    @Test
+    fun `razorpay checkout webview allows https, handles upi payment schemes externally, and blocks unsafe schemes`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        val checkoutUri = android.net.Uri.parse("https://api.razorpay.com/v1/checkout/embedded")
+        assertTrue(com.example.ui.screens.isAllowedWebViewNavigationUri(checkoutUri))
+        assertFalse(com.example.ui.screens.handleRazorpayWebViewUri(context, checkoutUri, AppLanguage.HINDI))
+
+        val upiUri = android.net.Uri.parse("upi://pay?pa=test@sbi&pn=JayBhole&am=101&cu=INR")
+        assertFalse(com.example.ui.screens.isAllowedWebViewNavigationUri(upiUri))
+        assertTrue(com.example.ui.screens.handleRazorpayWebViewUri(context, upiUri, AppLanguage.HINDI))
+
+        val tezUri = android.net.Uri.parse("tez://upi/pay?pa=test@okicici")
+        assertTrue(com.example.ui.screens.handleRazorpayWebViewUri(context, tezUri, AppLanguage.HINDI))
+
+        val phonePeUri = android.net.Uri.parse("phonepe://pay?pa=test@ybl")
+        assertTrue(com.example.ui.screens.handleRazorpayWebViewUri(context, phonePeUri, AppLanguage.HINDI))
+
+        val fileUri = android.net.Uri.parse("file:///etc/hosts")
+        assertFalse(com.example.ui.screens.isAllowedWebViewNavigationUri(fileUri))
+        assertTrue(com.example.ui.screens.handleRazorpayWebViewUri(context, fileUri, AppLanguage.HINDI))
+
+        val jsUri = android.net.Uri.parse("javascript:alert(1)")
+        assertFalse(com.example.ui.screens.isAllowedWebViewNavigationUri(jsUri))
+        assertTrue(com.example.ui.screens.handleRazorpayWebViewUri(context, jsUri, AppLanguage.HINDI))
+    }
 }
+
 

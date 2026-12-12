@@ -33,6 +33,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.BuildConfig
 import com.example.R
 import com.example.core.AdMobConfig
 import com.google.android.gms.ads.AdListener
@@ -50,10 +51,11 @@ enum class AdBannerLoadState {
 /**
  * Jetpack Compose compatible Google AdMob Banner Ad component.
  *
- * - Uses AdMobConfig.activeBannerAdUnitId() (Google Test Banner ID by default).
+ * - Uses AdMobConfig.activeBannerAdUnitId(), which is disabled ("") in Release builds while
+ *   USE_LIVE_ADS = false or live IDs are not configured.
  * - Wraps AdView creation, loading, and lifecycle calls safely so missing Play Services,
  *   offline errors, or ad load failures never crash the app.
- * - Collapses cleanly when an ad fails to load.
+ * - Collapses cleanly when ads are disabled or fail to load.
  */
 @Composable
 fun AdMobBanner(
@@ -73,10 +75,11 @@ internal fun AdMobBannerHost(
     modifier: Modifier = Modifier,
     adUnitId: String = AdMobConfig.activeBannerAdUnitId(),
     testTag: String = "admob_banner_container",
+    adsEnabled: Boolean = AdMobConfig.isAdsEnabledForBuild(),
+    isDebugBuild: Boolean = BuildConfig.DEBUG,
     bannerViewFactory: ((Context, String, Int, () -> Unit, () -> Unit) -> View?)? = null
 ) {
     val isPreview = LocalInspectionMode.current
-    val bannerDescription = stringResource(id = R.string.admob_banner_content_description)
 
     if (isPreview) {
         Box(
@@ -96,6 +99,11 @@ internal fun AdMobBannerHost(
         return
     }
 
+    if (!adsEnabled || adUnitId.isBlank() || (!isDebugBuild && adUnitId == AdMobConfig.TEST_BANNER_AD_UNIT_ID)) {
+        return
+    }
+
+    val bannerDescription = stringResource(id = R.string.admob_banner_content_description)
     var loadState by remember(adUnitId) { mutableStateOf(AdBannerLoadState.LOADING) }
     var activeAdView by remember(adUnitId) { mutableStateOf<AdView?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current

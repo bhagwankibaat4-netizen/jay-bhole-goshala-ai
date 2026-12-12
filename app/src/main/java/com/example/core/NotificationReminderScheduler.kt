@@ -427,7 +427,8 @@ object NotificationReminderScheduler {
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification_gosala)
+            .setColor(0xFF124B32.toInt())
             .setContentTitle("🔔 ${record.title}")
             .setContentText(subtitle)
             .setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))

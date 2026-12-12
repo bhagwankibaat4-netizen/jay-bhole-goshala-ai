@@ -167,6 +167,81 @@ class AdMobBannerRobolectricTest {
     }
 
     @Test
+    fun `release build disables ads completely when USE_LIVE_ADS is false and never uses test ids`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        // In release builds with USE_LIVE_ADS = false, ads are completely disabled
+        assertFalse(AdMobConfig.isAdsEnabledForBuild(isDebugBuild = false))
+        assertEquals("", AdMobConfig.activeAppId(isDebugBuild = false))
+        assertEquals("", AdMobConfig.activeBannerAdUnitId(isDebugBuild = false))
+        assertFalse(AdMobConfig.isUsingTestBanner(isDebugBuild = false))
+
+        // Even if USE_LIVE_ADS = true but live IDs are missing/invalid or mistakenly set to test IDs, release stays disabled
+        assertFalse(
+            AdMobConfig.isAdsEnabledForBuild(
+                isDebugBuild = false,
+                useLiveAds = true,
+                liveAppId = AdMobConfig.TEST_APP_ID,
+                liveBannerAdUnitId = AdMobConfig.TEST_BANNER_AD_UNIT_ID
+            )
+        )
+        assertEquals(
+            "",
+            AdMobConfig.activeAppId(
+                useLiveAds = true,
+                liveAppId = AdMobConfig.TEST_APP_ID,
+                isDebugBuild = false
+            )
+        )
+        assertEquals(
+            "",
+            AdMobConfig.activeBannerAdUnitId(
+                useLiveAds = true,
+                liveBannerAdUnitId = AdMobConfig.TEST_BANNER_AD_UNIT_ID,
+                isDebugBuild = false
+            )
+        )
+
+        // Valid live IDs enable ads in release builds
+        val validLiveAppId = "ca-app-pub-1234567890123456~1234567890"
+        val validLiveBannerId = "ca-app-pub-1234567890123456/0987654321"
+        assertTrue(
+            AdMobConfig.isAdsEnabledForBuild(
+                isDebugBuild = false,
+                useLiveAds = true,
+                liveAppId = validLiveAppId,
+                liveBannerAdUnitId = validLiveBannerId
+            )
+        )
+
+        // SDK initializer skips initialization when adsEnabled = false
+        var initCount = 0
+        assertFalse(AdMobInitializer.initializeOnce(context, adsEnabled = false) { initCount++ })
+        assertEquals(0, initCount)
+        assertFalse(AdMobInitializer.isInitialized())
+
+        // Banner composable renders nothing when adsEnabled = false or when a test ID is passed to a release build
+        var factoryCalls = 0
+        composeRule.setContent {
+            GosalaTheme {
+                AdMobBannerHost(
+                    adUnitId = AdMobConfig.TEST_BANNER_AD_UNIT_ID,
+                    testTag = "release_disabled_banner",
+                    adsEnabled = false,
+                    isDebugBuild = false,
+                    bannerViewFactory = { ctx, _, _, _, _ ->
+                        factoryCalls++
+                        View(ctx)
+                    }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, factoryCalls)
+        composeRule.onNodeWithTag("release_disabled_banner").assertDoesNotExist()
+    }
+
+    @Test
     fun `home admin and staff dashboards render safely with admob banner integration`() {
         val publicSession = UserSession(uid = "pub1", role = UserRole.PUBLIC)
         val adminSession = UserSession(uid = "adm1", role = UserRole.ADMIN, staffActive = true)
