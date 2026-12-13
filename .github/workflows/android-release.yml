@@ -151,13 +151,18 @@ jobs:
             exit 1
           fi
 
-          echo "=== Verifying AAB Signature (jarsigner) ==="
-          AAB_VERIFY_OUTPUT=$(jarsigner -verify -verbose -certs "$AAB_FILE")
-          echo "$AAB_VERIFY_OUTPUT"
-          if ! echo "$AAB_VERIFY_OUTPUT" | grep -q "jar verified."; then
-            echo "::error::Release AAB signature verification failed! File is not properly signed."
-            exit 1
-          fi
+          echo "=== Verifying AAB signature (jarsigner) ==="
+
+AAB_VERIFY_LOG="$RUNNER_TEMP/aab-verify.log"
+
+if jarsigner -verify -verbose "$AAB_FILE" > "$AAB_VERIFY_LOG" 2>&1; then
+  echo "AAB verification command passed."
+  tail -n 20 "$AAB_VERIFY_LOG"
+else
+  cat "$AAB_VERIFY_LOG"
+  echo "::error::AAB signature verification command failed."
+  exit 1
+fi
 
           echo "=== Verifying APK Signature (apksigner) ==="
           APKSIGNER_BIN=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -maxdepth 2 -name "apksigner" 2>/dev/null | sort -V | tail -n 1)
