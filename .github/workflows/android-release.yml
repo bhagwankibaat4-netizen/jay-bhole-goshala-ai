@@ -153,7 +153,7 @@ jobs:
 
           echo "=== Verifying AAB signature (jarsigner) ==="
 
-AAB_VERIFY_LOG="$RUNNER_TEMP/aab-verify.log"
+          AAB_VERIFY_LOG="$RUNNER_TEMP/aab-verify.log"
 
           if jarsigner -verify -verbose "$AAB_FILE" > "$AAB_VERIFY_LOG" 2>&1; then
             echo "AAB verification command passed."
