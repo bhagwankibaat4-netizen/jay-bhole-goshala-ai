@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
@@ -47,6 +48,8 @@ import com.example.ui.components.PrivacyPolicyDialog
 import com.example.ui.components.PrivacyPolicyInfo
 import com.example.ui.components.ProfileAccountDeletionCard
 import com.example.ui.components.RoleBadgeChip
+import com.example.ui.components.SamitiRulesContent
+import com.example.ui.components.SamitiRulesDialog
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.DataUiState
 
@@ -384,12 +387,19 @@ fun ProfileSettingsScreen(
     onFinalizeExitToLogin: (AccountDeletionResult) -> Unit = { onSignOut() }
 ) {
     var showPrivacyPolicy by remember { mutableStateOf(false) }
+    var showSamitiRules by remember { mutableStateOf(false) }
     var showAccountDeletionDialog by remember { mutableStateOf(false) }
 
     if (showPrivacyPolicy) {
         PrivacyPolicyDialog(
             initialLanguage = language,
             onDismiss = { showPrivacyPolicy = false }
+        )
+    }
+
+    if (showSamitiRules) {
+        SamitiRulesDialog(
+            onDismiss = { showSamitiRules = false }
         )
     }
 
@@ -651,6 +661,51 @@ fun ProfileSettingsScreen(
                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = str(language, "गोपनीयता नीति खोलें", "Open Privacy Policy"),
                         tint = ForestGreen
+                    )
+                }
+            }
+        }
+
+        // Samiti Rules & Regulations Card (placed alongside About & Privacy Policy)
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clickable { showSamitiRules = true }
+                    .testTag("profile_samiti_rules_button")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Gavel,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = SamitiRulesContent.PAGE_TITLE,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "गौसेवा उद्देश्य, 17 संचालन नियम, कर्तव्य, पारदर्शिता व पंजीयन विवरण",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "समिति के नियम एवं कानून खोलें",
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
             }

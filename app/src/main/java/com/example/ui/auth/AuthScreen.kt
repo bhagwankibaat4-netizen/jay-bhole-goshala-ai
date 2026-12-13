@@ -42,6 +42,8 @@ import com.example.ui.components.GosalaAsyncResourceImage
 import com.example.ui.components.GosalaOfficialLogo
 import com.example.ui.components.PrivacyPolicyDialog
 import com.example.ui.components.PrivacyPolicyInfo
+import com.example.ui.components.SamitiRulesContent
+import com.example.ui.components.SamitiRulesDialog
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.Golden
 import com.example.ui.theme.Saffron
@@ -84,6 +86,7 @@ fun AuthScreen(
     var authError by remember { mutableStateOf<String?>(null) }
     var successBanner by remember { mutableStateOf<String?>(null) }
     var showPrivacyPolicy by remember { mutableStateOf(false) }
+    var showSamitiRules by remember { mutableStateOf(false) }
 
     val isAnyBusy = isGoogleLoading || isEmailBusy || isResolvingSession
 
@@ -490,6 +493,32 @@ fun AuthScreen(
                 )
             }
 
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedButton(
+                onClick = { showSamitiRules = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 540.dp)
+                    .minimumInteractiveComponentSize()
+                    .testTag("auth_samiti_rules_button"),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Gavel,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = SamitiRulesContent.PAGE_TITLE,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
             Spacer(Modifier.height(6.dp))
             Text(
                 text = PrivacyPolicyInfo.WEB_URL,
@@ -506,6 +535,12 @@ fun AuthScreen(
         PrivacyPolicyDialog(
             initialLanguage = language,
             onDismiss = { showPrivacyPolicy = false }
+        )
+    }
+
+    if (showSamitiRules) {
+        SamitiRulesDialog(
+            onDismiss = { showSamitiRules = false }
         )
     }
 }
