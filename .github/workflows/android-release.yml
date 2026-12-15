@@ -82,13 +82,7 @@ jobs:
           mkdir -p app
 
           CREATED_FROM_SECRET="false"
-          if [ -f app/google-services.json ]; then
-            echo "Using existing app/google-services.json from repository"
-          elif [ -f google-services.json ]; then
-            cp google-services.json app/google-services.json
-            CREATED_FROM_SECRET="true"
-            echo "Copied google-services.json from repository root to app/google-services.json"
-          elif [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+          if [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
             if printf '%s' "$GOOGLE_SERVICES_JSON" | grep -q '^[[:space:]]*{'; then
               printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
             else
@@ -96,12 +90,18 @@ jobs:
             fi
             chmod 600 app/google-services.json
             CREATED_FROM_SECRET="true"
-            echo "Created app/google-services.json from GOOGLE_SERVICES_JSON secret"
+            echo "Created app/google-services.json from GOOGLE_SERVICES_JSON secret (priority)"
           elif [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n' | base64 --decode > app/google-services.json
             chmod 600 app/google-services.json
             CREATED_FROM_SECRET="true"
-            echo "Created app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret"
+            echo "Created app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret (priority)"
+          elif [ -f app/google-services.json ]; then
+            echo "Using existing app/google-services.json from repository"
+          elif [ -f google-services.json ]; then
+            cp google-services.json app/google-services.json
+            CREATED_FROM_SECRET="true"
+            echo "Copied google-services.json from repository root to app/google-services.json"
           else
             echo "::error::app/google-services.json not found and GOOGLE_SERVICES_JSON secret is not configured."
             exit 1

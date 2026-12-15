@@ -51,3 +51,20 @@
     static ** INSTANCE;
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Room Database & WorkManager persistence preservation (prevents WorkDatabase_Impl stripping crash)
+-keep class androidx.room.RoomDatabase { *; }
+-keep class * extends androidx.room.RoomDatabase {
+    <init>();
+    *;
+}
+-keep class androidx.work.impl.** { *; }
+-keepclassmembers class androidx.work.impl.** { *; }
+
+# Ktor HTTP client engines loaded via ServiceLoader (prevents OkHttpEngineContainer stripping)
+-keep class io.ktor.client.engine.** implements io.ktor.client.HttpClientEngineContainer {
+    <init>();
+    *;
+}
+-keepclassmembers class io.ktor.client.engine.** { *; }
+
