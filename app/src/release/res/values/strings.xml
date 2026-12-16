@@ -1,4 +1,4 @@
 <resources>
-    <!-- Intentionally blank while USE_LIVE_ADS = false; replaced when live AdMob App ID is configured -->
-    <string name="admob_app_id" translatable="false"></string>
+    <!-- Official Google AdMob Test App ID while USE_LIVE_ADS = false (Production ID ca-app-pub-469597983896317~8127562449 will be enabled only after approval) -->
+    <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
 </resources>

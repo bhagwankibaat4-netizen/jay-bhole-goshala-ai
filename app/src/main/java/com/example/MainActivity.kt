@@ -711,6 +711,25 @@ private fun GosalaAuthenticatedShell(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: homeRouteForRole
+    val hostContext = LocalContext.current
+
+    var previousAdRoute by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        if (AdMobConfig.isAdsEnabledForBuild()) {
+            AdMobInterstitialManager.preload(appContext)
+        }
+    }
+    LaunchedEffect(currentRoute) {
+        val prev = previousAdRoute
+        if (prev != null && prev != currentRoute) {
+            AdMobInterstitialManager.onRouteTransition(
+                activity = hostContext.findHostActivity(),
+                fromRoute = prev,
+                toRoute = currentRoute
+            )
+        }
+        previousAdRoute = currentRoute
+    }
 
     var openAddCattleOnStart by remember { mutableStateOf(false) }
     var openAddFeedOnStart by remember { mutableStateOf(false) }

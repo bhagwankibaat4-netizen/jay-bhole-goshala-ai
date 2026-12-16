@@ -15,15 +15,25 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   LIVE_APP_ID + LIVE_BANNER_AD_UNIT_ID are explicitly configured.
  */
 object AdMobConfig {
+    // Keep false until testing is complete and the user explicitly approves Production Ads.
     const val USE_LIVE_ADS: Boolean = false
 
-    // Official Google Mobile Ads Test IDs (Debug-only fallback)
+    const val EXPECTED_PACKAGE_NAME: String = "com.aistudio.gosalasamiti.jbgsxk"
+
+    // Official Google Mobile Ads Test IDs (Debug builds ONLY)
     const val TEST_APP_ID: String = "ca-app-pub-3940256099942544~3347511713"
     const val TEST_BANNER_AD_UNIT_ID: String = "ca-app-pub-3940256099942544/6300978111"
+    const val TEST_INTERSTITIAL_AD_UNIT_ID: String = "ca-app-pub-3940256099942544/1033173712"
+    const val TEST_REWARDED_AD_UNIT_ID: String = "ca-app-pub-3940256099942544/5224354917"
 
-    // Production Live AdMob IDs (kept separate from Test IDs)
-    const val LIVE_APP_ID: String = ""
-    const val LIVE_BANNER_AD_UNIT_ID: String = ""
+    // Production Live AdMob IDs (kept strictly separate from Test IDs; inactive while USE_LIVE_ADS = false)
+    const val LIVE_APP_ID: String = "ca-app-pub-469597983896317~8127562449"
+    const val LIVE_BANNER_AD_UNIT_ID: String = "ca-app-pub-469597983896317/4627301139"
+    const val LIVE_INTERSTITIAL_AD_UNIT_ID: String = "ca-app-pub-469597983896317/9902730424"
+    const val LIVE_REWARDED_AD_UNIT_ID: String = "ca-app-pub-469597983896317/6330316927"
+
+    fun isExpectedPackage(packageName: String): Boolean =
+        packageName.trim() == EXPECTED_PACKAGE_NAME
 
     fun isValidLiveAppId(appId: String = LIVE_APP_ID): Boolean {
         val trimmed = appId.trim()
@@ -32,12 +42,21 @@ object AdMobConfig {
             trimmed != TEST_APP_ID
     }
 
-    fun isValidLiveBannerAdUnitId(adUnitId: String = LIVE_BANNER_AD_UNIT_ID): Boolean {
+    private fun isValidLiveUnitId(adUnitId: String, testId: String): Boolean {
         val trimmed = adUnitId.trim()
         return trimmed.startsWith("ca-app-pub-") &&
             trimmed.contains("/") &&
-            trimmed != TEST_BANNER_AD_UNIT_ID
+            trimmed != testId
     }
+
+    fun isValidLiveBannerAdUnitId(adUnitId: String = LIVE_BANNER_AD_UNIT_ID): Boolean =
+        isValidLiveUnitId(adUnitId, TEST_BANNER_AD_UNIT_ID)
+
+    fun isValidLiveInterstitialAdUnitId(adUnitId: String = LIVE_INTERSTITIAL_AD_UNIT_ID): Boolean =
+        isValidLiveUnitId(adUnitId, TEST_INTERSTITIAL_AD_UNIT_ID)
+
+    fun isValidLiveRewardedAdUnitId(adUnitId: String = LIVE_REWARDED_AD_UNIT_ID): Boolean =
+        isValidLiveUnitId(adUnitId, TEST_REWARDED_AD_UNIT_ID)
 
     fun isAdsEnabledForBuild(
         isDebugBuild: Boolean = BuildConfig.DEBUG,
@@ -46,8 +65,9 @@ object AdMobConfig {
         liveBannerAdUnitId: String = LIVE_BANNER_AD_UNIT_ID
     ): Boolean {
         if (isDebugBuild) return true
-        return useLiveAds &&
-            isValidLiveAppId(liveAppId) &&
+        // When USE_LIVE_ADS = false, Release builds safely run ONLY Google Official Test Ads.
+        if (!useLiveAds) return true
+        return isValidLiveAppId(liveAppId) &&
             isValidLiveBannerAdUnitId(liveBannerAdUnitId)
     }
 
@@ -56,12 +76,10 @@ object AdMobConfig {
         liveAppId: String = LIVE_APP_ID,
         isDebugBuild: Boolean = BuildConfig.DEBUG
     ): String {
+        // Debug builds MUST always use official Google Test IDs even if USE_LIVE_ADS is true.
+        if (isDebugBuild || !useLiveAds) return TEST_APP_ID
         val trimmedLive = liveAppId.trim()
-        return when {
-            useLiveAds && isValidLiveAppId(trimmedLive) -> trimmedLive
-            isDebugBuild -> TEST_APP_ID
-            else -> ""
-        }
+        return if (isValidLiveAppId(trimmedLive)) trimmedLive else ""
     }
 
     fun activeBannerAdUnitId(
@@ -69,12 +87,30 @@ object AdMobConfig {
         liveBannerAdUnitId: String = LIVE_BANNER_AD_UNIT_ID,
         isDebugBuild: Boolean = BuildConfig.DEBUG
     ): String {
+        // Debug builds MUST always use official Google Test IDs even if USE_LIVE_ADS is true.
+        if (isDebugBuild || !useLiveAds) return TEST_BANNER_AD_UNIT_ID
         val trimmedLive = liveBannerAdUnitId.trim()
-        return when {
-            useLiveAds && isValidLiveBannerAdUnitId(trimmedLive) -> trimmedLive
-            isDebugBuild -> TEST_BANNER_AD_UNIT_ID
-            else -> ""
-        }
+        return if (isValidLiveBannerAdUnitId(trimmedLive)) trimmedLive else ""
+    }
+
+    fun activeInterstitialAdUnitId(
+        useLiveAds: Boolean = USE_LIVE_ADS,
+        liveInterstitialAdUnitId: String = LIVE_INTERSTITIAL_AD_UNIT_ID,
+        isDebugBuild: Boolean = BuildConfig.DEBUG
+    ): String {
+        if (isDebugBuild || !useLiveAds) return TEST_INTERSTITIAL_AD_UNIT_ID
+        val trimmedLive = liveInterstitialAdUnitId.trim()
+        return if (isValidLiveInterstitialAdUnitId(trimmedLive)) trimmedLive else ""
+    }
+
+    fun activeRewardedAdUnitId(
+        useLiveAds: Boolean = USE_LIVE_ADS,
+        liveRewardedAdUnitId: String = LIVE_REWARDED_AD_UNIT_ID,
+        isDebugBuild: Boolean = BuildConfig.DEBUG
+    ): String {
+        if (isDebugBuild || !useLiveAds) return TEST_REWARDED_AD_UNIT_ID
+        val trimmedLive = liveRewardedAdUnitId.trim()
+        return if (isValidLiveRewardedAdUnitId(trimmedLive)) trimmedLive else ""
     }
 
     fun isUsingTestBanner(
@@ -82,6 +118,18 @@ object AdMobConfig {
         liveBannerAdUnitId: String = LIVE_BANNER_AD_UNIT_ID,
         isDebugBuild: Boolean = BuildConfig.DEBUG
     ): Boolean = activeBannerAdUnitId(useLiveAds, liveBannerAdUnitId, isDebugBuild) == TEST_BANNER_AD_UNIT_ID
+
+    fun isUsingTestInterstitial(
+        useLiveAds: Boolean = USE_LIVE_ADS,
+        liveInterstitialAdUnitId: String = LIVE_INTERSTITIAL_AD_UNIT_ID,
+        isDebugBuild: Boolean = BuildConfig.DEBUG
+    ): Boolean = activeInterstitialAdUnitId(useLiveAds, liveInterstitialAdUnitId, isDebugBuild) == TEST_INTERSTITIAL_AD_UNIT_ID
+
+    fun isUsingTestRewarded(
+        useLiveAds: Boolean = USE_LIVE_ADS,
+        liveRewardedAdUnitId: String = LIVE_REWARDED_AD_UNIT_ID,
+        isDebugBuild: Boolean = BuildConfig.DEBUG
+    ): Boolean = activeRewardedAdUnitId(useLiveAds, liveRewardedAdUnitId, isDebugBuild) == TEST_REWARDED_AD_UNIT_ID
 }
 
 /**
@@ -92,12 +140,15 @@ object AdMobConfig {
 object AdMobInitializer {
     private const val TAG = "AdMobInitializer"
     private val initialized = AtomicBoolean(false)
+    private val initializationAttempts = java.util.concurrent.atomic.AtomicInteger(0)
 
     @Volatile
     var isCompleted: Boolean = false
         private set
 
     fun isInitialized(): Boolean = initialized.get()
+
+    fun attemptCount(): Int = initializationAttempts.get()
 
     /**
      * Initializes the Google Mobile Ads SDK exactly once when [adsEnabled] is true.
@@ -114,6 +165,7 @@ object AdMobInitializer {
         if (!initialized.compareAndSet(false, true)) {
             return false
         }
+        initializationAttempts.incrementAndGet()
         return try {
             val appContext = context.applicationContext ?: context
             if (initializerBlock != null) {
@@ -142,6 +194,7 @@ object AdMobInitializer {
 
     internal fun resetForTesting() {
         initialized.set(false)
+        initializationAttempts.set(0)
         isCompleted = false
     }
 }

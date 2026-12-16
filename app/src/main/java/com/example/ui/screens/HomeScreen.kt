@@ -36,6 +36,7 @@ import com.example.core.str
 import com.example.data.model.*
 import com.example.ui.components.AdMobBanner
 import com.example.ui.components.DashboardCowPhotoStrip
+import com.example.ui.components.VoluntaryRewardedAdCard
 import com.example.ui.components.GosalaAsyncResourceImage
 import com.example.ui.components.GosalaOfficialLogo
 import com.example.ui.components.MetricStatCard
@@ -704,6 +705,10 @@ fun HomeScreen(
                     language = language,
                     onOpenFarmerApplication = { showFarmerDialog = true }
                 )
+            }
+
+            item(key = "public_voluntary_rewarded_ad") {
+                VoluntaryRewardedAdCard(language = language)
             }
         }
         }

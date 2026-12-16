@@ -52,29 +52,54 @@ class AdMobBannerRobolectricTest {
 
     @Test
     fun `admob config defaults to google official test ids and separates test vs live config`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
         assertFalse(AdMobConfig.USE_LIVE_ADS)
+        assertTrue(AdMobConfig.isExpectedPackage(context.packageName))
         assertEquals("ca-app-pub-3940256099942544~3347511713", AdMobConfig.TEST_APP_ID)
         assertEquals("ca-app-pub-3940256099942544/6300978111", AdMobConfig.TEST_BANNER_AD_UNIT_ID)
+        assertEquals("ca-app-pub-469597983896317~8127562449", AdMobConfig.LIVE_APP_ID)
+        assertEquals("ca-app-pub-469597983896317/4627301139", AdMobConfig.LIVE_BANNER_AD_UNIT_ID)
+        assertTrue(AdMobConfig.isValidLiveAppId())
+        assertTrue(AdMobConfig.isValidLiveBannerAdUnitId())
         assertEquals(AdMobConfig.TEST_BANNER_AD_UNIT_ID, AdMobConfig.activeBannerAdUnitId())
         assertTrue(AdMobConfig.isUsingTestBanner())
 
-        // Blank or invalid live ID safely falls back to official test banner ID
+        // Debug builds ALWAYS force Google Test IDs even when useLiveAds = true
         assertEquals(
-            AdMobConfig.TEST_BANNER_AD_UNIT_ID,
-            AdMobConfig.activeBannerAdUnitId(useLiveAds = true, liveBannerAdUnitId = "")
+            AdMobConfig.TEST_APP_ID,
+            AdMobConfig.activeAppId(useLiveAds = true, isDebugBuild = true)
         )
         assertEquals(
             AdMobConfig.TEST_BANNER_AD_UNIT_ID,
-            AdMobConfig.activeBannerAdUnitId(useLiveAds = true, liveBannerAdUnitId = "invalid-id")
+            AdMobConfig.activeBannerAdUnitId(useLiveAds = true, isDebugBuild = true)
         )
 
-        // Valid live ID becomes active only when USE_LIVE_ADS = true
-        val sampleLiveBannerId = "ca-app-pub-1234567890123456/0987654321"
+        // Blank or invalid live ID in release safely returns ""
         assertEquals(
-            sampleLiveBannerId,
-            AdMobConfig.activeBannerAdUnitId(useLiveAds = true, liveBannerAdUnitId = sampleLiveBannerId)
+            "",
+            AdMobConfig.activeBannerAdUnitId(useLiveAds = true, liveBannerAdUnitId = "", isDebugBuild = false)
         )
-        assertFalse(AdMobConfig.isUsingTestBanner(useLiveAds = true, liveBannerAdUnitId = sampleLiveBannerId))
+        assertEquals(
+            "",
+            AdMobConfig.activeBannerAdUnitId(useLiveAds = true, liveBannerAdUnitId = "invalid-id", isDebugBuild = false)
+        )
+
+        // Valid live ID becomes active in release ONLY when USE_LIVE_ADS = true
+        assertEquals(
+            AdMobConfig.LIVE_BANNER_AD_UNIT_ID,
+            AdMobConfig.activeBannerAdUnitId(
+                useLiveAds = true,
+                liveBannerAdUnitId = AdMobConfig.LIVE_BANNER_AD_UNIT_ID,
+                isDebugBuild = false
+            )
+        )
+        assertFalse(
+            AdMobConfig.isUsingTestBanner(
+                useLiveAds = true,
+                liveBannerAdUnitId = AdMobConfig.LIVE_BANNER_AD_UNIT_ID,
+                isDebugBuild = false
+            )
+        )
     }
 
     @Test
@@ -119,6 +144,7 @@ class AdMobBannerRobolectricTest {
         assertFalse(second)
         assertFalse(third)
         assertEquals(1, initCount)
+        assertEquals(1, AdMobInitializer.attemptCount())
         assertTrue(AdMobInitializer.isInitialized())
         assertTrue(AdMobInitializer.isCompleted)
 
@@ -129,6 +155,37 @@ class AdMobBannerRobolectricTest {
         }
         assertFalse(failedResult)
         assertFalse(AdMobInitializer.isCompleted)
+    }
+
+    @Test
+    fun `admob banner prevents duplicate factory loading across recompositions`() {
+        var recomposeTick by mutableIntStateOf(0)
+        var factoryCalls = 0
+        composeRule.setContent {
+            GosalaTheme {
+                // Force parent recompositions while banner adUnitId stays identical
+                androidx.compose.foundation.layout.Column {
+                    androidx.compose.material3.Text("Tick: $recomposeTick")
+                    AdMobBannerHost(
+                        adUnitId = AdMobConfig.TEST_BANNER_AD_UNIT_ID,
+                        testTag = "single_load_banner",
+                        bannerViewFactory = { ctx, _, _, onLoaded, _ ->
+                            factoryCalls++
+                            onLoaded()
+                            View(ctx).apply { minimumHeight = 96 }
+                        }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        recomposeTick = 1
+        composeRule.waitForIdle()
+        recomposeTick = 2
+        composeRule.waitForIdle()
+
+        assertEquals(1, factoryCalls)
+        composeRule.onNodeWithTag("single_load_banner").assertIsDisplayed()
     }
 
     @Test
@@ -167,14 +224,14 @@ class AdMobBannerRobolectricTest {
     }
 
     @Test
-    fun `release build disables ads completely when USE_LIVE_ADS is false and never uses test ids`() {
+    fun `release build uses google test ads when USE_LIVE_ADS is false and blocks invalid live ids`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
 
-        // In release builds with USE_LIVE_ADS = false, ads are completely disabled
-        assertFalse(AdMobConfig.isAdsEnabledForBuild(isDebugBuild = false))
-        assertEquals("", AdMobConfig.activeAppId(isDebugBuild = false))
-        assertEquals("", AdMobConfig.activeBannerAdUnitId(isDebugBuild = false))
-        assertFalse(AdMobConfig.isUsingTestBanner(isDebugBuild = false))
+        // In release builds with USE_LIVE_ADS = false, only Google Official Test Ads run (no live ads)
+        assertTrue(AdMobConfig.isAdsEnabledForBuild(isDebugBuild = false))
+        assertEquals(AdMobConfig.TEST_APP_ID, AdMobConfig.activeAppId(isDebugBuild = false))
+        assertEquals(AdMobConfig.TEST_BANNER_AD_UNIT_ID, AdMobConfig.activeBannerAdUnitId(isDebugBuild = false))
+        assertTrue(AdMobConfig.isUsingTestBanner(isDebugBuild = false))
 
         // Even if USE_LIVE_ADS = true but live IDs are missing/invalid or mistakenly set to test IDs, release stays disabled
         assertFalse(
@@ -220,7 +277,7 @@ class AdMobBannerRobolectricTest {
         assertEquals(0, initCount)
         assertFalse(AdMobInitializer.isInitialized())
 
-        // Banner composable renders nothing when adsEnabled = false or when a test ID is passed to a release build
+        // Banner composable renders nothing when adsEnabled = false or when a test ID is passed while useLiveAds = true
         var factoryCalls = 0
         composeRule.setContent {
             GosalaTheme {
@@ -228,6 +285,7 @@ class AdMobBannerRobolectricTest {
                     adUnitId = AdMobConfig.TEST_BANNER_AD_UNIT_ID,
                     testTag = "release_disabled_banner",
                     adsEnabled = false,
+                    useLiveAds = true,
                     isDebugBuild = false,
                     bannerViewFactory = { ctx, _, _, _, _ ->
                         factoryCalls++
