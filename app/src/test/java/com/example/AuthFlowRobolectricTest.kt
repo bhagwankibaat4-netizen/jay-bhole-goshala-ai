@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.credentials.CredentialManager
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.NoCredentialException
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.AppLanguage
 import com.example.core.findHostActivity
@@ -26,9 +27,12 @@ import com.example.ui.auth.AuthValidator
 import com.example.ui.auth.EmailAuthGateway
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.classifyGoogleCancellationException
+import com.example.ui.auth.extractSafeCredentialDiagnosticCode
 import com.example.ui.auth.isValidGoogleIdTokenJwt
 import com.example.ui.auth.mapGoogleCredentialExceptionMessage
+import com.example.ui.auth.mapNoCredentialExceptionMessage
 import com.example.ui.auth.onGoogleSignInClicked
+import com.example.ui.auth.sanitizeErrorDetailForDisplay
 import com.example.ui.navigation.AuthNavigationController
 import com.example.ui.navigation.AuthNavigationState
 import com.example.ui.navigation.GosalaRootNavHost
@@ -661,7 +665,7 @@ class AuthFlowRobolectricTest {
         val devOutcome = classifyGoogleCancellationException(devConfigCancel, AppLanguage.HINDI)
         assertTrue(devOutcome.isConfigurationOrSystemFailure)
         assertTrue(devOutcome.userMessage.contains("SHA-1/OAuth"))
-        assertTrue(devOutcome.userMessage.contains("[Code: 28444]"))
+        assertTrue(devOutcome.userMessage.contains("GetCredentialCancellationException | Code: 28444 (DEVELOPER_ERROR)"))
 
         // 2. ApiException status code 10 (DEVELOPER_ERROR) wrapped in GetCredentialCancellationException
         val api10Cancel = GetCredentialCancellationException("Sign-in aborted").apply {
@@ -669,7 +673,7 @@ class AuthFlowRobolectricTest {
         }
         val api10Outcome = classifyGoogleCancellationException(api10Cancel, AppLanguage.HINDI)
         assertTrue(api10Outcome.isConfigurationOrSystemFailure)
-        assertTrue(api10Outcome.userMessage.contains("[Code: 10]"))
+        assertTrue(api10Outcome.userMessage.contains("Code: 10 (DEVELOPER_ERROR)"))
 
         // 3. ApiException status code 7 (NETWORK_ERROR)
         val netCancel = GetCredentialCancellationException("Network failure").apply {
@@ -677,13 +681,14 @@ class AuthFlowRobolectricTest {
         }
         val netOutcome = classifyGoogleCancellationException(netCancel, AppLanguage.HINDI)
         assertTrue(netOutcome.isConfigurationOrSystemFailure)
-        assertTrue(netOutcome.userMessage.contains("[Code: 7]"))
+        assertTrue(netOutcome.userMessage.contains("Code: 7 (NETWORK_ERROR)"))
 
-        // 4. Genuine user cancellation (back press / dismissed) stays non-config cancellation
+        // 4. Genuine user cancellation (back press / dismissed) stays non-config cancellation with diagnostic tag
         val userCancel = GetCredentialCancellationException("activity is cancelled by the user.")
         val userOutcome = classifyGoogleCancellationException(userCancel, AppLanguage.HINDI)
         assertFalse(userOutcome.isConfigurationOrSystemFailure)
         assertTrue(userOutcome.userMessage.contains("Google साइन-इन रद्द कर दिया गया"))
+        assertTrue(userOutcome.userMessage.contains("[GetCredentialCancellationException]"))
 
         // 5. GetCredentialProviderConfigurationException includes diagnostic type/message
         val providerErr = GetCredentialProviderConfigurationException("Missing provider configuration")
@@ -709,5 +714,43 @@ class AuthFlowRobolectricTest {
         )
         assertNull(job)
         assertFalse(autoLock.get())
+    }
+
+    @Test
+    fun `14 no credential unwrapping 12500 sign_in_failed and pii sanitization work safely`() {
+        // 1. GMS HiddenActivity masks ApiException 10 / 12500 inside NoCredentialException
+        val noCredDevErr = NoCredentialException("During get sign-in intent, failure response from one tap: 10: Developer error")
+        val noCredDevMsg = mapNoCredentialExceptionMessage(noCredDevErr, AppLanguage.HINDI)
+        assertTrue(noCredDevMsg.contains("SHA-1/OAuth"))
+        assertTrue(noCredDevMsg.contains("Code: 10 (DEVELOPER_ERROR)"))
+
+        val noCred12500Err = NoCredentialException("During get sign-in intent, failure response from one tap: 12500: ")
+        val noCred12500Msg = mapNoCredentialExceptionMessage(noCred12500Err, AppLanguage.HINDI)
+        assertTrue(noCred12500Msg.contains("12500 (SIGN_IN_FAILED)"))
+        assertFalse(noCred12500Msg.contains("कोई Google खाता (Account) उपलब्ध नहीं"))
+
+        // 2. Bare NoCredentialException still instructs user to add a Google account on device
+        val bareNoCred = NoCredentialException("No credentials available")
+        val bareNoCredMsg = mapNoCredentialExceptionMessage(bareNoCred, AppLanguage.HINDI)
+        assertTrue(bareNoCredMsg.contains("कोई Google खाता"))
+        assertTrue(bareNoCredMsg.contains("[NoCredentialException]"))
+
+        // 3. Status code 12501 maps to user cancellation, 12500 maps to system/OAuth failure
+        val cancel12501 = GetCredentialCancellationException("12501: SIGN_IN_CANCELLED")
+        val outcome12501 = classifyGoogleCancellationException(cancel12501, AppLanguage.HINDI)
+        assertFalse(outcome12501.isConfigurationOrSystemFailure)
+        assertEquals("GetCredentialCancellationException | Code: 12501 (SIGN_IN_CANCELLED)", outcome12501.diagnosticCode)
+
+        val fail12500 = ApiException(Status(12500, "SIGN_IN_FAILED"))
+        assertEquals("ApiException | Code: 12500 (SIGN_IN_FAILED)", extractSafeCredentialDiagnosticCode(fail12500))
+
+        // 4. Sanitizer strips email addresses and JWT tokens before showing or logging details
+        val dirty = "Auth failed for user.test+1@gmail.com with token eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig\nnewline"
+        val sanitized = sanitizeErrorDetailForDisplay(dirty)
+        assertNotNull(sanitized)
+        assertFalse(sanitized!!.contains("gmail.com"))
+        assertFalse(sanitized.contains("eyJhbGci"))
+        assertTrue(sanitized.contains("[redacted-email]"))
+        assertTrue(sanitized.contains("[redacted-token]"))
     }
 }
