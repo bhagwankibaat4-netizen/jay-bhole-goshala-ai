@@ -183,6 +183,10 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(activeBootstrap, firebaseUser?.uid, retryKey) {
                         val user = firebaseUser
                         val authRepo = activeBootstrap?.authRepo
+                        android.util.Log.d(
+                            "MainActivity",
+                            "Session sync triggered: bootstrapReady=${authRepo != null}, uid=${user?.uid}, portal=$activeSignInPortal"
+                        )
                         if (authRepo == null || user == null) {
                             sessionState = null
                             sessionError = null
@@ -195,6 +199,10 @@ class MainActivity : ComponentActivity() {
                             onSuccess = { resolution ->
                                 when (resolution) {
                                     is SessionResolution.Authorized -> {
+                                        android.util.Log.i(
+                                            "MainActivity",
+                                            "Session resolved role=${resolution.session.role}, uid=${resolution.session.uid}"
+                                        )
                                         sessionState = resolution.session
                                         activeSignInPortal = null
                                         portalRejectionMsg = null
@@ -202,6 +210,10 @@ class MainActivity : ComponentActivity() {
                                         isResolving = false
                                     }
                                     is SessionResolution.UnauthorizedPortal -> {
+                                        android.util.Log.w(
+                                            "MainActivity",
+                                            "Portal rejected for uid=${resolution.uid}, email=${resolution.email}"
+                                        )
                                         portalRejectionMsg = str(
                                             language,
                                             resolution.messageHi,
@@ -217,6 +229,11 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onFailure = { err ->
+                                android.util.Log.e(
+                                    "MainActivity",
+                                    "Session resolution failed: ${err.message}",
+                                    err
+                                )
                                 sessionState = null
                                 sessionError = friendlyHindiError(err, language)
                                 isResolving = false
@@ -372,7 +389,7 @@ class MainActivity : ComponentActivity() {
                                 sessionError = errorMsg,
                                 rejectedAccountNote = accountNote,
                                 skipAutoSignIn = skipAutoSignIn,
-                                isResolvingSession = false,
+                                isResolvingSession = isResolving,
                                 onAuthAttemptStart = { portal ->
                                     activeSignInPortal = portal
                                     if (portal != null) {
@@ -383,10 +400,15 @@ class MainActivity : ComponentActivity() {
                                 },
                                 emailAuthGateway = activeBootstrap?.authRepo,
                                 externalSuccessBanner = accountDeletionBanner,
+                                sharedCredentialManager = credentialManager,
                                 onAuthSuccess = {
                                     portalRejectionMsg = null
                                     rejectedAccountNote = null
                                     accountDeletionBanner = null
+                                    skipAutoSignIn = false
+                                    if (activeBootstrap?.authRepo?.currentUser != null && (firebaseUser == null || sessionError != null)) {
+                                        retryKey++
+                                    }
                                 }
                             )
                         },

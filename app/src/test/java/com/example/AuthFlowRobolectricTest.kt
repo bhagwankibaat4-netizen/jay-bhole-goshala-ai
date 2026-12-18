@@ -1,5 +1,8 @@
 package com.example
 
+import android.app.Activity
+import android.content.Context
+import android.view.ContextThemeWrapper
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,7 +11,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.credentials.CredentialManager
+import androidx.test.core.app.ApplicationProvider
 import com.example.core.AppLanguage
+import com.example.core.findHostActivity
 import com.example.data.model.LoginPortal
 import com.example.data.model.UserRole
 import com.example.data.model.UserSession
@@ -16,6 +22,8 @@ import com.example.ui.auth.AuthActionResult
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.AuthValidator
 import com.example.ui.auth.EmailAuthGateway
+import com.example.ui.auth.isValidGoogleIdTokenJwt
+import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.navigation.AuthNavigationController
 import com.example.ui.navigation.AuthNavigationState
 import com.example.ui.navigation.GosalaRootNavHost
@@ -23,10 +31,13 @@ import com.example.ui.navigation.rememberAuthNavigationController
 import com.example.ui.screens.Routes
 import com.example.ui.theme.GosalaTheme
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -443,9 +454,195 @@ class AuthFlowRobolectricTest {
 
     @Test
     fun `8 resolveDefaultWebClientId resolves Google Sign-In web client ID safely from google-services resources`() {
-        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val context = ApplicationProvider.getApplicationContext<Context>()
         val clientId = com.example.ui.auth.resolveDefaultWebClientId(context)
         assertNotNull("default_web_client_id must resolve from app/google-services.json", clientId)
         assertTrue(clientId!!.endsWith(".apps.googleusercontent.com"))
+    }
+
+    @Test
+    fun `9 google sign in handles blank token timeouts and valid jwt cleanly`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val credentialManager = CredentialManager.create(context)
+
+        assertFalse(isValidGoogleIdTokenJwt(""))
+        assertFalse(isValidGoogleIdTokenJwt("not-a-jwt"))
+        assertTrue(isValidGoogleIdTokenJwt("header.payload.signature"))
+
+        // 1. Blank/malformed Google ID token stops before Firebase Auth and returns clear Hindi error
+        var firebaseCalled = false
+        var capturedError: String? = null
+        val blankTokenDone = CompletableDeferred<Unit>()
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = { blankTokenDone.complete(Unit) },
+            onAuthError = { err ->
+                capturedError = err
+                blankTokenDone.complete(Unit)
+            },
+            scope = this,
+            fetchGoogleIdTokenOverride = { "invalid-token" },
+            signInWithGoogleIdTokenOverride = { firebaseCalled = true }
+        )
+        blankTokenDone.await()
+        assertFalse(firebaseCalled)
+        assertTrue(capturedError.orEmpty().contains("ID Token"))
+
+        // 2. Credential Manager timeout triggers error callback (never hangs loading forever)
+        capturedError = null
+        val pickerTimeoutDone = CompletableDeferred<Unit>()
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = { pickerTimeoutDone.complete(Unit) },
+            onAuthError = { err ->
+                capturedError = err
+                pickerTimeoutDone.complete(Unit)
+            },
+            scope = this,
+            credentialTimeoutMs = 40L,
+            fetchGoogleIdTokenOverride = {
+                delay(500L)
+                "header.payload.signature"
+            }
+        )
+        pickerTimeoutDone.await()
+        assertTrue(capturedError.orEmpty().contains("Timeout"))
+
+        // 3. Firebase signInWithCredential timeout triggers error callback cleanly
+        capturedError = null
+        val firebaseTimeoutDone = CompletableDeferred<Unit>()
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = { firebaseTimeoutDone.complete(Unit) },
+            onAuthError = { err ->
+                capturedError = err
+                firebaseTimeoutDone.complete(Unit)
+            },
+            scope = this,
+            firebaseTimeoutMs = 40L,
+            fetchGoogleIdTokenOverride = { "header.payload.signature" },
+            signInWithGoogleIdTokenOverride = { delay(500L) }
+        )
+        firebaseTimeoutDone.await()
+        assertTrue(capturedError.orEmpty().contains("Timeout"))
+
+        // 4. Valid JWT completes Firebase sign-in and calls onAuthSuccess
+        var succeeded = false
+        var signedInToken: String? = null
+        val successDone = CompletableDeferred<Unit>()
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = {
+                succeeded = true
+                successDone.complete(Unit)
+            },
+            onAuthError = { successDone.complete(Unit) },
+            scope = this,
+            fetchGoogleIdTokenOverride = { "header.payload.signature" },
+            signInWithGoogleIdTokenOverride = { tok -> signedInToken = tok }
+        )
+        successDone.await()
+        assertTrue(succeeded)
+        assertEquals("header.payload.signature", signedInToken)
+    }
+
+    @Test
+    fun `10 google sign in ui prevents duplicate taps shows retry on error and opens dashboard on success`() {
+        var authState by mutableStateOf<AuthNavigationState>(AuthNavigationState.Unauthenticated())
+        lateinit var controller: AuthNavigationController
+
+        var dispatchCount = 0
+        var pendingCancel: (() -> Unit)? = null
+        var pendingError: ((String) -> Unit)? = null
+        var pendingSuccess: (() -> Unit)? = null
+
+        composeRule.setContent {
+            GosalaTheme {
+                controller = rememberAuthNavigationController()
+                GosalaRootNavHost(
+                    authState = authState,
+                    authNavController = controller,
+                    loadingContent = { Text("Loading", modifier = Modifier.testTag("root_loading")) },
+                    loginContent = { err, note ->
+                        AuthScreen(
+                            language = AppLanguage.HINDI,
+                            onToggleLanguage = {},
+                            selectedPortal = LoginPortal.PUBLIC,
+                            onSelectPortal = {},
+                            sessionError = err,
+                            rejectedAccountNote = note,
+                            skipAutoSignIn = true,
+                            isResolvingSession = false,
+                            onAuthSuccess = {},
+                            googleSignInDispatcher = { _, _, _, onSuccess, onError, onCancelled ->
+                                dispatchCount++
+                                pendingSuccess = onSuccess
+                                pendingError = onError
+                                pendingCancel = onCancelled
+                            }
+                        )
+                    },
+                    sessionErrorContent = { Text(it, modifier = Modifier.testTag("root_error")) },
+                    adminDashboardContent = { Text("Admin:${it.email}", modifier = Modifier.testTag("dash_admin")) },
+                    staffDashboardContent = { Text("Staff:${it.email}", modifier = Modifier.testTag("dash_staff")) },
+                    publicDashboardContent = { Text("Public:${it.email}", modifier = Modifier.testTag("dash_public")) }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        // 1. Tap Google Sign-In twice while in flight -> single request lock blocks duplicate request
+        composeRule.onNodeWithTag("google_sign_in_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("google_sign_in_button").assertIsNotEnabled()
+        composeRule.onNodeWithTag("google_sign_in_button").performClick()
+        assertEquals(1, dispatchCount)
+        composeRule.onNodeWithText("सत्यापन हो रहा है...").performScrollTo().assertIsDisplayed()
+
+        // 2. User cancels -> loading clears and Retry button appears
+        composeRule.runOnUiThread { pendingCancel?.invoke() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("सत्यापन हो रहा है...").assertDoesNotExist()
+        composeRule.onNodeWithTag("auth_error_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("auth_retry_google_button").performScrollTo().assertIsDisplayed()
+
+        // 3. Tap Retry -> fails with Firebase/network error -> loading clears again and Retry remains available
+        composeRule.onNodeWithTag("auth_retry_google_button").performClick()
+        assertEquals(2, dispatchCount)
+        composeRule.runOnUiThread {
+            pendingError?.invoke("इंटरनेट कनेक्शन कमजोर या बंद है। कृपया नेटवर्क जाँचकर पुनः प्रयास करें।")
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("सत्यापन हो रहा है...").assertDoesNotExist()
+        composeRule.onNodeWithTag("auth_retry_google_button").performScrollTo().assertIsDisplayed()
+
+        // 4. Tap Retry again -> succeeds and opens Public Dashboard
+        composeRule.onNodeWithTag("auth_retry_google_button").performClick()
+        assertEquals(3, dispatchCount)
+        composeRule.runOnUiThread {
+            pendingSuccess?.invoke()
+            authState = AuthNavigationState.Authorized(
+                UserSession(
+                    uid = "google_pub_1",
+                    email = "devotee@gmail.com",
+                    displayName = "गौ भक्त",
+                    role = UserRole.PUBLIC
+                )
+            )
+        }
+        composeRule.waitForIdle()
+        assertEquals(Routes.PUBLIC_DASHBOARD, controller.currentRoute)
+        composeRule.onNodeWithTag("dash_public").assertIsDisplayed()
+    }
+
+    @Test
+    fun `11 context wrapper unwrapping resolves host activity cleanly for credential manager`() {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        val wrapped = ContextThemeWrapper(activity, android.R.style.Theme_DeviceDefault)
+        assertSame(activity, wrapped.findHostActivity())
+        assertNull(ApplicationProvider.getApplicationContext<Context>().findHostActivity())
     }
 }
