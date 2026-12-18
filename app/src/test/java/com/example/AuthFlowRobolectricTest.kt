@@ -12,6 +12,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.credentials.CredentialManager
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.AppLanguage
 import com.example.core.findHostActivity
@@ -22,7 +24,10 @@ import com.example.ui.auth.AuthActionResult
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.AuthValidator
 import com.example.ui.auth.EmailAuthGateway
+import com.example.ui.auth.attemptAutoSignIn
+import com.example.ui.auth.classifyGoogleCancellationException
 import com.example.ui.auth.isValidGoogleIdTokenJwt
+import com.example.ui.auth.mapGoogleCredentialExceptionMessage
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.navigation.AuthNavigationController
 import com.example.ui.navigation.AuthNavigationState
@@ -30,12 +35,15 @@ import com.example.ui.navigation.GosalaRootNavHost
 import com.example.ui.navigation.rememberAuthNavigationController
 import com.example.ui.screens.Routes
 import com.example.ui.theme.GosalaTheme
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Status
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -644,5 +652,62 @@ class AuthFlowRobolectricTest {
         val wrapped = ContextThemeWrapper(activity, android.R.style.Theme_DeviceDefault)
         assertSame(activity, wrapped.findHostActivity())
         assertNull(ApplicationProvider.getApplicationContext<Context>().findHostActivity())
+    }
+
+    @Test
+    fun `12 cancellation classifier distinguishes SHA-1 Play Services errors from user cancel and exposes safe codes`() {
+        // 1. Play Services [28444] developer console mismatch wrapped in GetCredentialCancellationException
+        val devConfigCancel = GetCredentialCancellationException("[28444] Developer console is not set up correctly.")
+        val devOutcome = classifyGoogleCancellationException(devConfigCancel, AppLanguage.HINDI)
+        assertTrue(devOutcome.isConfigurationOrSystemFailure)
+        assertTrue(devOutcome.userMessage.contains("SHA-1/OAuth"))
+        assertTrue(devOutcome.userMessage.contains("[Code: 28444]"))
+
+        // 2. ApiException status code 10 (DEVELOPER_ERROR) wrapped in GetCredentialCancellationException
+        val api10Cancel = GetCredentialCancellationException("Sign-in aborted").apply {
+            initCause(ApiException(Status(10, "DEVELOPER_ERROR")))
+        }
+        val api10Outcome = classifyGoogleCancellationException(api10Cancel, AppLanguage.HINDI)
+        assertTrue(api10Outcome.isConfigurationOrSystemFailure)
+        assertTrue(api10Outcome.userMessage.contains("[Code: 10]"))
+
+        // 3. ApiException status code 7 (NETWORK_ERROR)
+        val netCancel = GetCredentialCancellationException("Network failure").apply {
+            initCause(ApiException(Status(7, "NETWORK_ERROR")))
+        }
+        val netOutcome = classifyGoogleCancellationException(netCancel, AppLanguage.HINDI)
+        assertTrue(netOutcome.isConfigurationOrSystemFailure)
+        assertTrue(netOutcome.userMessage.contains("[Code: 7]"))
+
+        // 4. Genuine user cancellation (back press / dismissed) stays non-config cancellation
+        val userCancel = GetCredentialCancellationException("activity is cancelled by the user.")
+        val userOutcome = classifyGoogleCancellationException(userCancel, AppLanguage.HINDI)
+        assertFalse(userOutcome.isConfigurationOrSystemFailure)
+        assertTrue(userOutcome.userMessage.contains("Google साइन-इन रद्द कर दिया गया"))
+
+        // 5. GetCredentialProviderConfigurationException includes diagnostic type/message
+        val providerErr = GetCredentialProviderConfigurationException("Missing provider configuration")
+        val providerMsg = mapGoogleCredentialExceptionMessage(providerErr, AppLanguage.HINDI)
+        assertTrue(providerMsg.contains("SHA-1/OAuth"))
+    }
+
+    @Test
+    fun `13 auto sign-in aborts cleanly when manual google sign-in lock is already active`() = runBlocking {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        val credentialManager = CredentialManager.create(activity)
+        val manualLock = AtomicBoolean(true)
+        val autoLock = AtomicBoolean(false)
+
+        val job = attemptAutoSignIn(
+            context = activity,
+            credentialManager = credentialManager,
+            onAuthSuccess = { fail("Auto sign-in must not complete while manual lock is active") },
+            onUnauthenticated = {},
+            scope = this,
+            activeManualLock = manualLock,
+            autoSignInLock = autoLock
+        )
+        assertNull(job)
+        assertFalse(autoLock.get())
     }
 }

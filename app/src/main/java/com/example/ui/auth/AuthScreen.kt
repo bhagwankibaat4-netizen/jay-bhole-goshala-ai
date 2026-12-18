@@ -48,6 +48,7 @@ import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.Golden
 import com.example.ui.theme.Saffron
 import com.example.ui.theme.SoftGoldTint
+import com.google.android.gms.common.api.ApiException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -59,6 +60,7 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -99,14 +101,29 @@ fun AuthScreen(
     var showPrivacyPolicy by remember { mutableStateOf(false) }
     var showSamitiRules by remember { mutableStateOf(false) }
     val googleSignInLock = remember { AtomicBoolean(false) }
+    val autoSignInLock = remember { AtomicBoolean(false) }
+    var autoSignInJob by remember { mutableStateOf<Job?>(null) }
 
     val isAnyBusy = isGoogleLoading || isEmailBusy || isResolvingSession
+
+    DisposableEffect(Unit) {
+        onDispose {
+            autoSignInJob?.cancel()
+            autoSignInJob = null
+            autoSignInLock.set(false)
+        }
+    }
 
     fun triggerGoogleSignIn() {
         if (isAnyBusy || !googleSignInLock.compareAndSet(false, true)) {
             Log.d(TAG, "Ignored duplicate Google Sign-In tap while another request is active")
             return
         }
+        // Cancel any background auto sign-in attempt before launching manual picker so CredentialManager never collides
+        autoSignInJob?.cancel()
+        autoSignInJob = null
+        autoSignInLock.set(false)
+
         authError = null
         showGoogleRetry = false
         successBanner = null
@@ -165,16 +182,24 @@ fun AuthScreen(
             !isGoogleLoading &&
             !isEmailBusy &&
             !isResolvingSession &&
-            !googleSignInLock.get()
+            !googleSignInLock.get() &&
+            !autoSignInLock.get()
         ) {
             delay(550)
-            if (!isGoogleLoading && !isEmailBusy && !isResolvingSession && !googleSignInLock.get()) {
-                attemptAutoSignIn(
+            if (!isGoogleLoading &&
+                !isEmailBusy &&
+                !isResolvingSession &&
+                !googleSignInLock.get() &&
+                !autoSignInLock.get()
+            ) {
+                autoSignInJob = attemptAutoSignIn(
                     context = context,
                     credentialManager = credentialManager,
                     onAuthSuccess = onAuthSuccess,
                     onUnauthenticated = {},
-                    scope = scope
+                    scope = scope,
+                    activeManualLock = googleSignInLock,
+                    autoSignInLock = autoSignInLock
                 )
             }
         }
@@ -674,45 +699,179 @@ internal fun isValidGoogleIdTokenJwt(token: String): Boolean {
     return trimmed.isNotBlank() && trimmed.count { it == '.' } == 2
 }
 
+internal data class GoogleCancellationOutcome(
+    val isConfigurationOrSystemFailure: Boolean,
+    val userMessage: String,
+    val diagnosticCode: String? = null
+)
+
+private val NUMERIC_STATUS_CODE_REGEX = Regex("""(?:\[|status\s*code[:=\s]+|code[:=\s]+)(\d{1,5})\]?""", RegexOption.IGNORE_CASE)
+
+internal fun extractApiStatusCode(exception: Throwable): Int? {
+    val apiEx = generateSequence(exception) { it.cause }
+        .filterIsInstance<ApiException>()
+        .firstOrNull()
+    if (apiEx != null) return apiEx.statusCode
+
+    val text = generateSequence(exception) { it.cause }
+        .mapNotNull { it.message }
+        .joinToString(" ")
+    val match = NUMERIC_STATUS_CODE_REGEX.find(text)
+    return match?.groupValues?.getOrNull(1)?.toIntOrNull()
+}
+
+internal fun extractSafeCredentialDiagnosticCode(exception: Throwable): String? {
+    val apiCode = extractApiStatusCode(exception)
+    if (apiCode != null) return "Code: $apiCode"
+    val authEx = generateSequence(exception) { it.cause }
+        .filterIsInstance<FirebaseAuthException>()
+        .firstOrNull()
+    if (authEx != null) return "Auth: ${authEx.errorCode}"
+    if (exception is TimeoutCancellationException) return "Timeout"
+    if (exception is NoCredentialException) return "NoCredential"
+    if (exception is GetCredentialCancellationException) return "Cancelled"
+    if (exception is GetCredentialException) {
+        val shortType = exception.type.substringAfterLast('.').take(48)
+        if (shortType.isNotBlank()) return "Type: $shortType"
+    }
+    return exception.javaClass.simpleName.takeIf { it.isNotBlank() }
+}
+
+private fun formatCodeSuffix(code: String?): String =
+    if (code.isNullOrBlank()) "" else " [$code]"
+
+internal fun classifyGoogleCancellationException(
+    exception: Throwable,
+    language: AppLanguage
+): GoogleCancellationOutcome {
+    val statusCode = extractApiStatusCode(exception)
+    val fullText = generateSequence(exception) { it.cause }
+        .mapNotNull { it.message }
+        .joinToString(" ")
+        .lowercase()
+    val safeCode = extractSafeCredentialDiagnosticCode(exception)
+    val suffix = formatCodeSuffix(safeCode)
+
+    val isPlayServicesMissing = statusCode in setOf(1, 2, 3, 9, 17, 18) ||
+        fullText.contains("service_missing") ||
+        fullText.contains("service_disabled") ||
+        fullText.contains("service_version_update_required") ||
+        fullText.contains("play services")
+
+    val isNetworkIssue = statusCode == 7 ||
+        fullText.contains("network") ||
+        fullText.contains("timeout") ||
+        fullText.contains("unable to resolve") ||
+        fullText.contains("connection")
+
+    val isConfigMismatch = statusCode in setOf(10, 12500, 28444) ||
+        fullText.contains("28444") ||
+        fullText.contains("developer") ||
+        fullText.contains("not configured") ||
+        fullText.contains("provider configuration") ||
+        fullText.contains("sha") ||
+        fullText.contains("fingerprint") ||
+        fullText.contains("reauth failed") ||
+        fullText.contains("caller") ||
+        fullText.contains("10:") ||
+        fullText.contains("cannot find a matching credential")
+
+    return when {
+        isConfigMismatch -> GoogleCancellationOutcome(
+            isConfigurationOrSystemFailure = true,
+            diagnosticCode = safeCode,
+            userMessage = str(
+                language,
+                "Google Sign-In कॉन्फ़िगरेशन या Play Services त्रुटि (SHA-1/OAuth मिलान नहीं हुआ)$suffix। कृपया पुनः प्रयास करें या ऊपर ईमेल-पासवर्ड से लॉगिन करें।",
+                "Google Sign-In configuration/Play Services error (SHA-1 or OAuth mismatch)$suffix. Please retry or sign in with Email & Password above."
+            )
+        )
+        isPlayServicesMissing -> GoogleCancellationOutcome(
+            isConfigurationOrSystemFailure = true,
+            diagnosticCode = safeCode,
+            userMessage = str(
+                language,
+                "इस डिवाइस पर Google Play Services उपलब्ध या अपडेट नहीं है$suffix। कृपया Play Services अपडेट करें या ऊपर ईमेल-पासवर्ड से लॉगिन करें।",
+                "Google Play Services is unavailable or outdated on this device$suffix. Please update Play Services or use Email & Password above."
+            )
+        )
+        isNetworkIssue -> GoogleCancellationOutcome(
+            isConfigurationOrSystemFailure = true,
+            diagnosticCode = safeCode,
+            userMessage = str(
+                language,
+                "इंटरनेट कनेक्शन कमजोर या बंद है$suffix। कृपया नेटवर्क जाँचकर पुनः प्रयास करें।",
+                "Network error during Google Sign-In$suffix. Please check your internet connection and retry."
+            )
+        )
+        else -> GoogleCancellationOutcome(
+            isConfigurationOrSystemFailure = false,
+            diagnosticCode = safeCode,
+            userMessage = str(
+                language,
+                "Google साइन-इन रद्द कर दिया गया$suffix। कृपया पुनः प्रयास करें।",
+                "Google Sign-In was cancelled$suffix. Please tap Retry to try again."
+            )
+        )
+    }
+}
+
 internal fun mapGoogleCredentialExceptionMessage(
     exception: GetCredentialException,
     language: AppLanguage
 ): String {
+    val statusCode = extractApiStatusCode(exception)
+    val safeCode = extractSafeCredentialDiagnosticCode(exception)
+    val suffix = formatCodeSuffix(safeCode)
     val raw = "${exception.type} ${exception.message.orEmpty()}".lowercase()
     return when {
-        raw.contains("developer") ||
+        statusCode in setOf(10, 12500, 28444) ||
+            raw.contains("28444") ||
+            raw.contains("developer") ||
             raw.contains("sha") ||
             raw.contains("fingerprint") ||
             raw.contains("not configured") ||
+            raw.contains("provider_configuration") ||
             raw.contains("reauth failed") ||
             raw.contains("10:") ||
-            raw.contains(" 10") ||
-            raw.contains("16:") ||
-            raw.contains(" 16") -> str(
+            raw.contains(" 10") -> str(
             language,
-            "Google Sign-In कॉन्फ़िगरेशन त्रुटि (SHA-1/OAuth मिलान नहीं हुआ)। कृपया Play Services जाँचें या ऊपर ईमेल-पासवर्ड से लॉगिन करें।",
-            "Google Sign-In configuration error (SHA-1 / OAuth mismatch). Please verify app configuration or sign in with Email & Password."
+            "Google Sign-In कॉन्फ़िगरेशन त्रुटि (SHA-1/OAuth मिलान नहीं हुआ)$suffix। कृपया Play Services जाँचें या ऊपर ईमेल-पासवर्ड से लॉगिन करें।",
+            "Google Sign-In configuration error (SHA-1 / OAuth mismatch)$suffix. Please verify app configuration or sign in with Email & Password."
         )
-        raw.contains("network") ||
+        statusCode in setOf(1, 2, 3, 9, 17, 18) ||
+            raw.contains("play services") ||
+            raw.contains("unsupported") -> str(
+            language,
+            "इस डिवाइस पर Google Play Services उपलब्ध या समर्थित नहीं है$suffix। कृपया ऊपर ईमेल-पासवर्ड से लॉगिन करें।",
+            "Google Play Services is unavailable or unsupported on this device$suffix. Please sign in with Email & Password above."
+        )
+        statusCode == 7 ||
+            raw.contains("network") ||
             raw.contains("timeout") ||
             raw.contains("connection") ||
             raw.contains("unable to resolve") ||
             raw.contains(" 7") -> str(
             language,
-            "इंटरनेट कनेक्शन कमजोर या बंद है। कृपया नेटवर्क जाँचकर पुनः प्रयास करें।",
-            "Network error during Google Sign-In. Please check your internet connection and retry."
+            "इंटरनेट कनेक्शन कमजोर या बंद है$suffix। कृपया नेटवर्क जाँचकर पुनः प्रयास करें।",
+            "Network error during Google Sign-In$suffix. Please check your internet connection and retry."
         )
-        else -> exception.localizedMessage?.takeIf { it.isNotBlank() }?.let { msg ->
-            str(
-                language,
-                "Google साइन-इन पूरा नहीं हो सका ($msg)। कृपया पुनः प्रयास करें।",
-                "Google Sign-In could not be completed ($msg). Please try again."
-            )
-        } ?: str(
-            language,
-            "Google साइन-इन पूरा नहीं हो सका। कृपया पुनः प्रयास करें।",
-            "Google Sign-In could not be completed. Please try again."
-        )
+        else -> {
+            val detail = exception.localizedMessage?.takeIf { it.isNotBlank() }?.take(120)
+            if (detail != null) {
+                str(
+                    language,
+                    "Google साइन-इन पूरा नहीं हो सका$suffix ($detail)। कृपया पुनः प्रयास करें।",
+                    "Google Sign-In could not be completed$suffix ($detail). Please try again."
+                )
+            } else {
+                str(
+                    language,
+                    "Google साइन-इन पूरा नहीं हो सका$suffix। कृपया पुनः प्रयास करें।",
+                    "Google Sign-In could not be completed$suffix. Please try again."
+                )
+            }
+        }
     }
 }
 
@@ -721,36 +880,48 @@ internal fun mapGoogleFirebaseExceptionMessage(
     language: AppLanguage
 ): String {
     val msg = exception.message.orEmpty().lowercase()
+    val suffix = formatCodeSuffix(extractSafeCredentialDiagnosticCode(exception))
     return when {
         exception is TimeoutCancellationException -> str(
             language,
-            "Google खाता सत्यापन में समय अधिक लग गया (Timeout)। कृपया इंटरनेट और Google Play Services जाँचकर पुनः प्रयास करें।",
-            "Google account verification timed out. Please check your internet connection and Google Play Services, then retry."
+            "Google खाता सत्यापन में समय अधिक लग गया (Timeout)$suffix। कृपया इंटरनेट और Google Play Services जाँचकर पुनः प्रयास करें।",
+            "Google account verification timed out$suffix. Please check your internet connection and Google Play Services, then retry."
         )
         msg.contains("app check") ||
             msg.contains("appcheck") ||
             msg.contains("attestation") ||
             msg.contains("play integrity") -> str(
             language,
-            "सुरक्षा सत्यापन (Play Integrity / App Check) पूरा नहीं हो सका। कृपया इंटरनेट जाँचकर पुनः प्रयास करें।",
-            "Security verification (Play Integrity / App Check) failed. Please check your connection and retry."
+            "सुरक्षा सत्यापन (Play Integrity / App Check) पूरा नहीं हो सका$suffix। कृपया इंटरनेट जाँचकर पुनः प्रयास करें।",
+            "Security verification (Play Integrity / App Check) failed$suffix. Please check your connection and retry."
         )
         exception is FirebaseNetworkException ||
             msg.contains("network") ||
             msg.contains("timeout") -> str(
             language,
-            "Firebase से संपर्क नहीं हो सका। कृपया इंटरनेट जाँचकर पुनः प्रयास करें।",
-            "Could not reach Firebase Authentication. Please check your internet connection and retry."
+            "Firebase से संपर्क नहीं हो सका$suffix। कृपया इंटरनेट जाँचकर पुनः प्रयास करें।",
+            "Could not reach Firebase Authentication$suffix. Please check your internet connection and retry."
         )
         exception is FirebaseAuthException -> {
             val mapped = AuthValidator.mapFirebaseAuthException(exception)
-            str(language, mapped.messageHi, mapped.messageEn)
+            str(language, mapped.messageHi, mapped.messageEn) + suffix
         }
-        else -> exception.localizedMessage?.takeIf { it.isNotBlank() } ?: str(
-            language,
-            "Google साइन-इन असफल रहा। कृपया पुनः प्रयास करें।",
-            "Google Sign-In failed. Please try again."
-        )
+        else -> {
+            val detail = exception.localizedMessage?.takeIf { it.isNotBlank() }?.take(120)
+            if (detail != null) {
+                str(
+                    language,
+                    "Google साइन-इन असफल रहा$suffix ($detail)। कृपया पुनः प्रयास करें।",
+                    "Google Sign-In failed$suffix ($detail). Please try again."
+                )
+            } else {
+                str(
+                    language,
+                    "Google साइन-इन असफल रहा$suffix। कृपया पुनः प्रयास करें।",
+                    "Google Sign-In failed$suffix. Please try again."
+                )
+            }
+        }
     }
 }
 
@@ -759,24 +930,34 @@ fun attemptAutoSignIn(
     credentialManager: CredentialManager,
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit,
-    scope: CoroutineScope
-) {
+    scope: CoroutineScope,
+    activeManualLock: AtomicBoolean? = null,
+    autoSignInLock: AtomicBoolean? = null
+): Job? {
+    if (activeManualLock?.get() == true) {
+        Log.d(TAG, "Auto sign-in skipped: manual Google Sign-In already active")
+        return null
+    }
     if (Firebase.auth.currentUser != null) {
         Log.d(TAG, "Auto sign-in skipped: Firebase user already signed in uid=${Firebase.auth.currentUser?.uid}")
         onAuthSuccess()
-        return
+        return null
     }
     val activity = context.findHostActivity()
     if (activity == null) {
         Log.w(TAG, "Auto sign-in skipped: could not unwrap Activity from Context")
         onUnauthenticated()
-        return
+        return null
     }
     val clientId = resolveDefaultWebClientId(context)
     if (clientId == null) {
         Log.w(TAG, "Auto sign-in skipped: default_web_client_id unavailable")
         onUnauthenticated()
-        return
+        return null
+    }
+    if (autoSignInLock != null && !autoSignInLock.compareAndSet(false, true)) {
+        Log.d(TAG, "Auto sign-in skipped: another auto sign-in attempt already in flight")
+        return null
     }
     val googleIdOption = GetGoogleIdOption.Builder()
         .setFilterByAuthorizedAccounts(true)
@@ -786,10 +967,18 @@ fun attemptAutoSignIn(
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(googleIdOption)
         .build()
-    scope.launch {
+    return scope.launch {
         try {
+            if (activeManualLock?.get() == true) {
+                Log.d(TAG, "Auto sign-in aborted before picker: manual Google Sign-In active")
+                return@launch
+            }
             val cred = withTimeout(GOOGLE_AUTO_SIGNIN_TIMEOUT_MS) {
                 credentialManager.getCredential(activity, request).credential
+            }
+            if (activeManualLock?.get() == true) {
+                Log.d(TAG, "Auto sign-in discarded result because manual Google Sign-In took over")
+                return@launch
             }
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken.trim()
@@ -811,16 +1000,19 @@ fun attemptAutoSignIn(
             Log.w(TAG, "Auto sign-in timed out cleanly: ${e.message}")
             onUnauthenticated()
         } catch (e: CancellationException) {
+            Log.d(TAG, "Auto sign-in coroutine cancelled cleanly (superseded or disposed)")
             throw e
         } catch (e: NoCredentialException) {
             Log.d(TAG, "Auto sign-in: no authorized cached credential on device")
             onUnauthenticated()
         } catch (e: GetCredentialCancellationException) {
-            Log.d(TAG, "Auto sign-in dismissed: ${e.message}")
+            Log.d(TAG, "Auto sign-in dismissed (${extractSafeCredentialDiagnosticCode(e)}): ${e.message}")
             onUnauthenticated()
         } catch (e: Exception) {
-            Log.w(TAG, "Auto sign-in failed cleanly: ${e.javaClass.simpleName}: ${e.message}")
+            Log.w(TAG, "Auto sign-in failed cleanly (${extractSafeCredentialDiagnosticCode(e)}): ${e.javaClass.simpleName}: ${e.message}")
             onUnauthenticated()
+        } finally {
+            autoSignInLock?.set(false)
         }
     }
 }
@@ -929,21 +1121,31 @@ fun onGoogleSignInClicked(
             settled = true
             onAuthError(mapGoogleFirebaseExceptionMessage(e, language))
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "Google Sign-In cancelled or dismissed by user/OS: ${e.message}", e)
+            val outcome = classifyGoogleCancellationException(e, language)
+            Log.w(
+                TAG,
+                "Google Sign-In Step 2 cancellation (configOrSystem=${outcome.isConfigurationOrSystemFailure}, code=${outcome.diagnosticCode}): ${e.message}",
+                e
+            )
             settled = true
-            onAuthCancelled()
+            if (outcome.isConfigurationOrSystemFailure) {
+                onAuthError(outcome.userMessage)
+            } else {
+                onAuthCancelled()
+            }
         } catch (e: NoCredentialException) {
+            val suffix = formatCodeSuffix(extractSafeCredentialDiagnosticCode(e))
             Log.w(TAG, "Google Sign-In Step 2 failed (NoCredentialException): ${e.message}", e)
             settled = true
             onAuthError(
                 str(
                     language,
-                    "इस डिवाइस पर कोई Google खाता (Account) उपलब्ध नहीं है। कृपया डिवाइस Settings में Google खाता जोड़ें या ऊपर ईमेल और पासवर्ड से लॉगिन करें।",
-                    "No Google account is signed in on this device. Please add a Google account in device Settings or sign in with Email & Password above."
+                    "इस डिवाइस पर कोई Google खाता (Account) उपलब्ध नहीं है$suffix। कृपया डिवाइस Settings में Google खाता जोड़ें या ऊपर ईमेल और पासवर्ड से लॉगिन करें।",
+                    "No Google account is signed in on this device$suffix. Please add a Google account in device Settings or sign in with Email & Password above."
                 )
             )
         } catch (e: GetCredentialException) {
-            Log.e(TAG, "Google Sign-In Step 2 failed (GetCredentialException type=${e.type}): ${e.message}", e)
+            Log.e(TAG, "Google Sign-In Step 2 failed (GetCredentialException type=${e.type}, code=${extractSafeCredentialDiagnosticCode(e)}): ${e.message}", e)
             settled = true
             onAuthError(mapGoogleCredentialExceptionMessage(e, language))
         } catch (e: CancellationException) {
@@ -951,7 +1153,7 @@ fun onGoogleSignInClicked(
             settled = true
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Google Sign-In Step 4 failed (${e.javaClass.simpleName}): ${e.message}", e)
+            Log.e(TAG, "Google Sign-In Step 4 failed (${e.javaClass.simpleName}, code=${extractSafeCredentialDiagnosticCode(e)}): ${e.message}", e)
             settled = true
             onAuthError(mapGoogleFirebaseExceptionMessage(e, language))
         } finally {
@@ -1021,15 +1223,12 @@ suspend fun requestFreshGoogleIdTokenForReauth(
     } catch (_: TimeoutCancellationException) {
         Result.failure(
             IllegalStateException(
-                str(language, "Google पुनः सत्यापन में समय समाप्त हो गया।", "Google re-authentication timed out.")
+                str(language, "Google पुनः सत्यापन में समय समाप्त हो गया [Timeout]।", "Google re-authentication timed out [Timeout].")
             )
         )
-    } catch (_: GetCredentialCancellationException) {
-        Result.failure(
-            IllegalStateException(
-                str(language, "Google पुनः सत्यापन रद्द कर दिया गया।", "Google re-authentication was cancelled.")
-            )
-        )
+    } catch (e: GetCredentialCancellationException) {
+        val outcome = classifyGoogleCancellationException(e, language)
+        Result.failure(IllegalStateException(outcome.userMessage))
     } catch (e: CancellationException) {
         throw e
     } catch (_: NoCredentialException) {
@@ -1037,8 +1236,8 @@ suspend fun requestFreshGoogleIdTokenForReauth(
             IllegalStateException(
                 str(
                     language,
-                    "इस डिवाइस पर कोई Google खाता उपलब्ध नहीं है। कृपया डिवाइस में वही Google खाता जोड़ें जिससे आपने लॉगिन किया था।",
-                    "No Google account is available on this device. Please add the signed-in Google account on this device."
+                    "इस डिवाइस पर कोई Google खाता उपलब्ध नहीं है [NoCredential]। कृपया डिवाइस में वही Google खाता जोड़ें जिससे आपने लॉगिन किया था।",
+                    "No Google account is available on this device [NoCredential]. Please add the signed-in Google account on this device."
                 )
             )
         )

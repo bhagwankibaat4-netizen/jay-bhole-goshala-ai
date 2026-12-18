@@ -110,9 +110,6 @@ class MainActivity : ComponentActivity() {
         configureAppCheck(this, intent)
         captureNotificationDeepLink(intent)
         enableEdgeToEdge()
-        lifecycleScope.launch(Dispatchers.IO) {
-            AdMobInitializer.initializeOnce(applicationContext)
-        }
 
         setContent {
             val context = LocalContext.current
@@ -602,6 +599,11 @@ private fun GosalaAuthenticatedShell(
             .joinToString("|") { (k, v) -> "$k:${v.sorted().joinToString(",")}" }
     }
     val appContext = LocalContext.current.applicationContext
+    LaunchedEffect(appContext) {
+        withContext(Dispatchers.IO) {
+            AdMobInitializer.initializeOnce(appContext)
+        }
+    }
     LaunchedEffect(db) {
         CattlePhotoStorage.registerFirestore(db)
     }
