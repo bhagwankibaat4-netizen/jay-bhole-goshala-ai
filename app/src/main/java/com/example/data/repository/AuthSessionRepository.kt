@@ -145,10 +145,15 @@ class AuthSessionRepository(
                 } catch (e: Exception) {
                     Log.w(TAG, "Non-fatal Firebase profile displayName update notice: ${e.message}")
                 }
+                try {
+                    createdUser.sendEmailVerification().await()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Non-fatal email verification send notice: ${e.message}")
+                }
             }
             AuthActionResult.Success(
-                messageHi = "खाता सफलतापूर्वक बन गया है। डैशबोर्ड खुल रहा है...",
-                messageEn = "Account created successfully. Opening dashboard..."
+                messageHi = "खाता सफलतापूर्वक बन गया है। सत्यापन लिंक आपके ईमेल पर भेजा गया है (कर्मचारी खाते के लिए ईमेल सत्यापन आवश्यक है)।",
+                messageEn = "Account created successfully. A verification link has been sent to your email (required to claim Staff access)."
             )
         } catch (e: CancellationException) {
             pendingNameByEmail.remove(cleanEmail)
@@ -211,6 +216,33 @@ class AuthSessionRepository(
             throw e
         } catch (e: Exception) {
             logAuthFailure("Password reset email", e)
+            AuthValidator.mapFirebaseAuthException(e)
+        }
+    }
+
+    override suspend fun resendEmailVerification(): AuthActionResult {
+        val user = auth.currentUser ?: return AuthActionResult.Failure(
+            messageHi = "कृपया पहले अपने ईमेल और पासवर्ड से लॉगिन करें, फिर सत्यापन ईमेल पुनः भेजें।",
+            messageEn = "Please sign in with your email and password first, then resend the verification email."
+        )
+        return try {
+            user.reload().await()
+            if (user.isEmailVerified) {
+                AuthActionResult.Success(
+                    messageHi = "आपका ईमेल पहले ही सत्यापित है। कृपया पुनः लॉगिन करें।",
+                    messageEn = "Your email is already verified. Please sign in again."
+                )
+            } else {
+                user.sendEmailVerification().await()
+                AuthActionResult.Success(
+                    messageHi = "सत्यापन ईमेल पुनः भेज दिया गया है। इनबॉक्स या Spam फ़ोल्डर में लिंक पर क्लिक करें।",
+                    messageEn = "Verification email sent again. Click the link in your inbox or Spam folder."
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logAuthFailure("Resend email verification", e)
             AuthValidator.mapFirebaseAuthException(e)
         }
     }
@@ -364,14 +396,13 @@ class AuthSessionRepository(
                     }
                 }
 
-                // 2. Check trusted Admin authorization (/admins/{uid} active OR bootstrapped verified owner email OR /users/{uid} role == ADMIN)
-                val isUserRoleAdmin = userSnap.exists() && userSnap.getString("role") == "ADMIN"
+                // 2. Check authoritative Admin authorization ONLY (/admins/{uid} active OR bootstrapped verified owner email)
                 val isBootstrapped = user.isEmailVerified && email == BOOTSTRAPPED_ADMIN_EMAIL
                 val adminRef = db.collection("admins").document(uid)
                 val adminSnap = getDocumentFresh(adminRef)
                 val hasActiveAdminRecord = adminSnap.exists() && (adminSnap.getBoolean("active") != false)
 
-                if (isBootstrapped || hasActiveAdminRecord || isUserRoleAdmin) {
+                if (isBootstrapped || hasActiveAdminRecord) {
                     // Ensure admin has an authoritative /admins/{uid} document
                     if (!adminSnap.exists()) {
                         try {
@@ -449,6 +480,17 @@ class AuthSessionRepository(
                                 SessionResolution.UnauthorizedPortal(
                                     messageHi = "आपका कर्मचारी खाता प्रशासक द्वारा निष्क्रिय (Inactive) रखा गया है। कृपया गौशाला प्रशासक से संपर्क करें।",
                                     messageEn = "Your employee account is marked inactive by the Administrator. Please contact the Goshala Admin.",
+                                    uid = uid,
+                                    email = email
+                                )
+                            )
+                        }
+                        if (!user.isEmailVerified) {
+                            runCatching { user.sendEmailVerification().await() }
+                            return@withTimeout Result.success(
+                                SessionResolution.UnauthorizedPortal(
+                                    messageHi = "कर्मचारी खाता सक्रिय करने के लिए ईमेल सत्यापन (Email Verification) आवश्यक है। हमने $email पर सत्यापन लिंक भेजा है — लिंक पर क्लिक करके पुनः लॉगिन करें।",
+                                    messageEn = "Email verification is required to activate Staff access. We sent a verification link to $email — click it and sign in again.",
                                     uid = uid,
                                     email = email
                                 )

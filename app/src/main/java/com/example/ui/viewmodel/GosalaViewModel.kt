@@ -587,14 +587,63 @@ class GosalaViewModel(
     }
 
     fun verifyDonation(donationId: String, status: String, language: AppLanguage, reason: String = "") {
+        val upper = status.trim().uppercase()
+        if (upper == "VERIFIED_SUCCESS" || upper == "REFUNDED" || (session.role == UserRole.ADMIN && upper == "FAILED")) {
+            if (_isSubmitting.value) return
+            viewModelScope.launch {
+                _isSubmitting.value = true
+                try {
+                    val serverAction = when (upper) {
+                        "VERIFIED_SUCCESS" -> "VERIFY"
+                        "REFUNDED" -> "REFUND"
+                        else -> "MARK_FAILED"
+                    }
+                    val baseUrl = publicPaymentConfig.value.functionsBaseUrl
+                    val res = gatewayRepository.reconcileOrRefundOnServer(
+                        baseUrl = baseUrl,
+                        session = session,
+                        donationId = donationId,
+                        action = serverAction,
+                        reason = reason,
+                        language = language
+                    )
+                    if (res.ok) {
+                        syncSummarySnapshotIfPermitted()
+                    }
+                    _toastMessage.tryEmit(res.message)
+                } finally {
+                    _isSubmitting.value = false
+                }
+            }
+            return
+        }
         runMutation(language, "दान स्थिति अपडेट हुई।", "Donation status updated.") {
             repository.verifyDonation(session, donationId, status, reason)
         }
     }
 
     fun refundDonation(donation: Donation, refundRef: String, reason: String, language: AppLanguage) {
-        runMutation(language, "रिफंड स्थिति दर्ज व ऑडिट लॉग अपडेट हुई।", "Refund recorded and audited.") {
-            repository.refundDonation(session, donation, refundRef, reason)
+        if (_isSubmitting.value) return
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            try {
+                val baseUrl = publicPaymentConfig.value.functionsBaseUrl
+                val res = gatewayRepository.reconcileOrRefundOnServer(
+                    baseUrl = baseUrl,
+                    session = session,
+                    donationId = donation.id,
+                    action = "REFUND",
+                    refundRef = refundRef,
+                    reason = reason,
+                    language = language
+                )
+                if (res.ok) {
+                    syncSummarySnapshotIfPermitted()
+                }
+                _toastMessage.tryEmit(res.message)
+            } finally {
+                _isSubmitting.value = false
+            }
         }
     }
 

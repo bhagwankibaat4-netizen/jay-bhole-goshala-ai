@@ -26,22 +26,21 @@ jobs:
           packages: ''
 
       - name: Prepare debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
+          set +x
           if [ ! -f debug.keystore ]; then
-            if [ -f debug.keystore.base64 ]; then
+            if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+              printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > debug.keystore
+              chmod 600 debug.keystore
+              echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret"
+            elif [ -f debug.keystore.base64 ]; then
               tr -d '\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
               echo "Restored debug.keystore from debug.keystore.base64"
             else
-              keytool -genkeypair -v \
-                -keystore debug.keystore \
-                -storepass android \
-                -alias androiddebugkey \
-                -keypass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-              echo "Generated ephemeral standard Android debug keystore"
+              echo "::error::No stable debug.keystore found (checked debug.keystore, DEBUG_KEYSTORE_BASE64 secret, and debug.keystore.base64). Refusing to generate an ephemeral keystore because it changes the APK SHA-1 and breaks Google Sign-In."
+              exit 1
             fi
           fi
 
@@ -53,23 +52,23 @@ jobs:
           set +x
           mkdir -p app
 
-          if [ -f app/google-services.json ]; then
-            echo "Using existing app/google-services.json from repository"
-          elif [ -f google-services.json ]; then
-            cp google-services.json app/google-services.json
-            echo "Copied google-services.json from repository root to app/google-services.json"
-          elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             if printf '%s' "$GOOGLE_SERVICES_JSON" | grep -q '^[[:space:]]*{'; then
               printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
             else
               printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r\n' | base64 --decode > app/google-services.json
             fi
             chmod 600 app/google-services.json
-            echo "Created app/google-services.json from GOOGLE_SERVICES_JSON secret"
+            echo "Created app/google-services.json from GOOGLE_SERVICES_JSON secret (priority)"
           elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n' | base64 --decode > app/google-services.json
             chmod 600 app/google-services.json
-            echo "Created app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret"
+            echo "Created app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret (priority)"
+          elif [ -f app/google-services.json ]; then
+            echo "Using existing app/google-services.json from repository"
+          elif [ -f google-services.json ]; then
+            cp google-services.json app/google-services.json
+            echo "Copied google-services.json from repository root to app/google-services.json"
           else
             echo "::error::app/google-services.json not found and GOOGLE_SERVICES_JSON secret is not configured. In GitHub go to Settings -> Secrets and variables -> Actions -> New repository secret, create GOOGLE_SERVICES_JSON, and paste your downloaded google-services.json content."
             exit 1
@@ -99,11 +98,15 @@ jobs:
 
       - name: Verify Google Services default_web_client_id generation
         run: |
-          gradle :app:processDebugGoogleServices --no-daemon
+          chmod +x ./gradlew
+          ./gradlew :app:processDebugGoogleServices --no-daemon
           grep -q 'name="default_web_client_id"' app/build/generated/res/processDebugGoogleServices/values/values.xml
 
+      - name: Run Debug Unit Tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
       - name: Build APK
-        run: gradle :app:assembleDebug --no-daemon
+        run: ./gradlew :app:assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

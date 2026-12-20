@@ -59,31 +59,40 @@ class AdMobFormatsRobolectricTest {
         assertFalse(AdMobConfig.USE_LIVE_ADS)
 
         // Banner
+        val validBanner16 = "ca-app-pub-1234567890123456/4627301139"
         assertEquals("ca-app-pub-3940256099942544/6300978111", AdMobConfig.TEST_BANNER_AD_UNIT_ID)
         assertEquals("ca-app-pub-469597983896317/4627301139", AdMobConfig.LIVE_BANNER_AD_UNIT_ID)
-        assertTrue(AdMobConfig.isValidLiveBannerAdUnitId())
+        assertFalse(AdMobConfig.isValidLiveBannerAdUnitId())
+        assertTrue(AdMobConfig.isValidLiveBannerAdUnitId(validBanner16))
         assertEquals(AdMobConfig.TEST_BANNER_AD_UNIT_ID, AdMobConfig.activeBannerAdUnitId(useLiveAds = true, isDebugBuild = true))
-        assertEquals(AdMobConfig.TEST_BANNER_AD_UNIT_ID, AdMobConfig.activeBannerAdUnitId(useLiveAds = false, isDebugBuild = false))
+        assertEquals("", AdMobConfig.activeBannerAdUnitId(useLiveAds = false, isDebugBuild = false))
         assertEquals("", AdMobConfig.activeBannerAdUnitId(useLiveAds = true, liveBannerAdUnitId = "", isDebugBuild = false))
-        assertEquals(AdMobConfig.LIVE_BANNER_AD_UNIT_ID, AdMobConfig.activeBannerAdUnitId(useLiveAds = true, isDebugBuild = false))
+        assertEquals("", AdMobConfig.activeBannerAdUnitId(useLiveAds = true, isDebugBuild = false))
+        assertEquals(validBanner16, AdMobConfig.activeBannerAdUnitId(useLiveAds = true, liveBannerAdUnitId = validBanner16, isDebugBuild = false))
 
         // Interstitial
+        val validInterstitial16 = "ca-app-pub-1234567890123456/9902730424"
         assertEquals("ca-app-pub-3940256099942544/1033173712", AdMobConfig.TEST_INTERSTITIAL_AD_UNIT_ID)
         assertEquals("ca-app-pub-469597983896317/9902730424", AdMobConfig.LIVE_INTERSTITIAL_AD_UNIT_ID)
-        assertTrue(AdMobConfig.isValidLiveInterstitialAdUnitId())
+        assertFalse(AdMobConfig.isValidLiveInterstitialAdUnitId())
+        assertTrue(AdMobConfig.isValidLiveInterstitialAdUnitId(validInterstitial16))
         assertEquals(AdMobConfig.TEST_INTERSTITIAL_AD_UNIT_ID, AdMobConfig.activeInterstitialAdUnitId(useLiveAds = true, isDebugBuild = true))
-        assertEquals(AdMobConfig.TEST_INTERSTITIAL_AD_UNIT_ID, AdMobConfig.activeInterstitialAdUnitId(useLiveAds = false, isDebugBuild = false))
+        assertEquals("", AdMobConfig.activeInterstitialAdUnitId(useLiveAds = false, isDebugBuild = false))
         assertEquals("", AdMobConfig.activeInterstitialAdUnitId(useLiveAds = true, liveInterstitialAdUnitId = "", isDebugBuild = false))
-        assertEquals(AdMobConfig.LIVE_INTERSTITIAL_AD_UNIT_ID, AdMobConfig.activeInterstitialAdUnitId(useLiveAds = true, isDebugBuild = false))
+        assertEquals("", AdMobConfig.activeInterstitialAdUnitId(useLiveAds = true, isDebugBuild = false))
+        assertEquals(validInterstitial16, AdMobConfig.activeInterstitialAdUnitId(useLiveAds = true, liveInterstitialAdUnitId = validInterstitial16, isDebugBuild = false))
 
         // Rewarded Video
+        val validRewarded16 = "ca-app-pub-1234567890123456/6330316927"
         assertEquals("ca-app-pub-3940256099942544/5224354917", AdMobConfig.TEST_REWARDED_AD_UNIT_ID)
         assertEquals("ca-app-pub-469597983896317/6330316927", AdMobConfig.LIVE_REWARDED_AD_UNIT_ID)
-        assertTrue(AdMobConfig.isValidLiveRewardedAdUnitId())
+        assertFalse(AdMobConfig.isValidLiveRewardedAdUnitId())
+        assertTrue(AdMobConfig.isValidLiveRewardedAdUnitId(validRewarded16))
         assertEquals(AdMobConfig.TEST_REWARDED_AD_UNIT_ID, AdMobConfig.activeRewardedAdUnitId(useLiveAds = true, isDebugBuild = true))
-        assertEquals(AdMobConfig.TEST_REWARDED_AD_UNIT_ID, AdMobConfig.activeRewardedAdUnitId(useLiveAds = false, isDebugBuild = false))
+        assertEquals("", AdMobConfig.activeRewardedAdUnitId(useLiveAds = false, isDebugBuild = false))
         assertEquals("", AdMobConfig.activeRewardedAdUnitId(useLiveAds = true, liveRewardedAdUnitId = "", isDebugBuild = false))
-        assertEquals(AdMobConfig.LIVE_REWARDED_AD_UNIT_ID, AdMobConfig.activeRewardedAdUnitId(useLiveAds = true, isDebugBuild = false))
+        assertEquals("", AdMobConfig.activeRewardedAdUnitId(useLiveAds = true, isDebugBuild = false))
+        assertEquals(validRewarded16, AdMobConfig.activeRewardedAdUnitId(useLiveAds = true, liveRewardedAdUnitId = validRewarded16, isDebugBuild = false))
     }
 
     @Test

@@ -579,9 +579,7 @@ try {
       lookupAdminRoleFn: async (uid) => {
         try {
           const adminSnap = await firestoreDb.collection('admins').doc(uid).get();
-          if (adminSnap.exists && adminSnap.data()?.active !== false) return true;
-          const snap = await firestoreDb.collection('users').doc(uid).get();
-          return snap.exists && String(snap.data()?.role || '').toUpperCase() === 'ADMIN';
+          return adminSnap.exists && adminSnap.data()?.active !== false;
         } catch {
           return false;
         }

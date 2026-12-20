@@ -12,7 +12,8 @@ const {
   verifyDonationPaymentHandler,
   createRazorpayWebhookHandler,
   createSubmitUpiOrManualDonationHandler,
-  createReconcileOrRefundDonationHandler
+  createReconcileOrRefundDonationHandler,
+  createFirestorePaymentStore
 } = require('./donations-payments.js');
 
 function createMockRes() {
@@ -781,3 +782,384 @@ test('Duplicate Transaction ID guard: blocks duplicate UPI UTR across submission
   assert.equal(rRetryOk.statusCode, 200);
   assert.equal(rRetryOk.body.paymentStatus, 'PENDING_VERIFICATION');
 });
+
+test('Audit regressions: cross-user idempotencyKey conflict, CURRENCY_MISMATCH rejection, malformed webhook JSON, and double-refund guard', async () => {
+  const store = createInMemoryPaymentStore();
+  const keyId = 'rzp_test_audit';
+  const keySecret = 'rzp_test_audit_sec';
+  const webhookSecret = 'whsec_audit_test';
+
+  const authByToken = async (tok) => {
+    if (tok === 'donor_a_tok') return { uid: 'donor_a', email: 'a@example.com' };
+    if (tok === 'donor_b_tok') return { uid: 'donor_b', email: 'b@example.com' };
+    if (tok === 'admin_tok') return { uid: 'admin_1', email: 'admin@example.com' };
+    throw new Error('unauthorized');
+  };
+
+  // Seed pending order owned by donor_a with idempotencyKey
+  const seededOrder = await store.createPendingDonationAndTransaction({
+    donationData: {
+      donorUid: 'donor_a',
+      donorName: 'Donor A',
+      amountInr: 501,
+      paymentMode: 'RAZORPAY',
+      orderId: 'order_audit_001',
+      receiptNumber: 'JBGS-RCPT-AUD1',
+      paymentStatus: 'PENDING_VERIFICATION',
+      idempotencyKey: 'shared_key_audit_123'
+    },
+    transactionData: { amountInr: 501, status: 'PENDING' }
+  });
+
+  // 1. Cross-user idempotencyKey reuse in createDonationOrder -> 409 IDEMPOTENCY_KEY_CONFLICT
+  const createHandler = createDonationOrderHandler({
+    store,
+    verifyIdTokenFn: authByToken,
+    verifyAppCheckFn: async () => ({ appId: 'app-ok' }),
+    getRazorpayCredentials: () => ({ keyId, keySecret }),
+    requireValidAppCheck: true
+  });
+  const rCreateConflict = createMockRes();
+  await createHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer donor_b_tok', 'x-firebase-appcheck': 'eyJ.app.check' },
+      body: { amountInr: 501, donorName: 'Donor B', idempotencyKey: 'shared_key_audit_123' }
+    },
+    rCreateConflict
+  );
+  assert.equal(rCreateConflict.statusCode, 409);
+  assert.equal(rCreateConflict.body.error, 'IDEMPOTENCY_KEY_CONFLICT');
+
+  // 2. Cross-user idempotencyKey reuse in submitUpiOrManualDonation -> 409 IDEMPOTENCY_KEY_CONFLICT
+  const submitHandler = createSubmitUpiOrManualDonationHandler({
+    store,
+    verifyIdTokenFn: authByToken,
+    verifyAppCheckFn: async () => ({ appId: 'app-ok' }),
+    requireValidAppCheck: true
+  });
+  const rSubmitConflict = createMockRes();
+  await submitHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer donor_b_tok', 'x-firebase-appcheck': 'eyJ.app.check' },
+      body: {
+        amountInr: 501,
+        donorName: 'Donor B',
+        paymentMode: 'UPI',
+        paymentProviderRef: 'UTR1234567890',
+        idempotencyKey: 'shared_key_audit_123'
+      }
+    },
+    rSubmitConflict
+  );
+  assert.equal(rSubmitConflict.statusCode, 409);
+  assert.equal(rSubmitConflict.body.error, 'IDEMPOTENCY_KEY_CONFLICT');
+
+  // 3. CURRENCY_MISMATCH from Razorpay API in verifyDonationPayment -> 400 FAILED (never 202 pending)
+  const validSig = computeRazorpayPaymentSignature('order_audit_001', 'pay_audit_usd', keySecret);
+  const verifyHandler = verifyDonationPaymentHandler({
+    store,
+    verifyIdTokenFn: authByToken,
+    verifyAppCheckFn: async () => ({ appId: 'app-ok' }),
+    getRazorpayCredentials: () => ({ keyId, keySecret }),
+    requireValidAppCheck: true,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          id: 'pay_audit_usd',
+          order_id: 'order_audit_001',
+          amount: 50100,
+          currency: 'USD',
+          status: 'captured'
+        })
+    })
+  });
+  const rCurrMismatch = createMockRes();
+  await verifyHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer donor_a_tok', 'x-firebase-appcheck': 'eyJ.app.check' },
+      body: {
+        donationId: seededOrder.donationId,
+        orderId: 'order_audit_001',
+        paymentId: 'pay_audit_usd',
+        signature: validSig
+      }
+    },
+    rCurrMismatch
+  );
+  assert.equal(rCurrMismatch.statusCode, 400);
+  assert.equal(rCurrMismatch.body.error, 'CURRENCY_MISMATCH');
+  assert.equal(rCurrMismatch.body.paymentStatus, 'FAILED');
+
+  // 4. Malformed JSON in razorpayWebhook with valid HMAC -> 400 invalid_webhook_payload (not 500)
+  const badRaw = Buffer.from('{not-valid-json', 'utf8');
+  const badRawSig = crypto.createHmac('sha256', webhookSecret).update(badRaw).digest('hex');
+  const webhookHandler = createRazorpayWebhookHandler({
+    store,
+    getWebhookSecret: () => webhookSecret
+  });
+  const rMalformedWebhook = createMockRes();
+  await webhookHandler(
+    {
+      method: 'POST',
+      headers: { 'x-razorpay-signature': badRawSig },
+      rawBody: badRaw
+    },
+    rMalformedWebhook
+  );
+  assert.equal(rMalformedWebhook.statusCode, 400);
+  assert.equal(rMalformedWebhook.body.error, 'invalid_webhook_payload');
+
+  // 5. Double refund blocked with 409 ALREADY_REFUNDED without calling Razorpay API again
+  const refundedSeed = await store.createPendingDonationAndTransaction({
+    donationData: {
+      donorUid: 'donor_a',
+      donorName: 'Donor A',
+      amountInr: 501,
+      paymentMode: 'RAZORPAY',
+      paymentId: 'pay_already_refunded',
+      paymentStatus: 'REFUNDED'
+    },
+    transactionData: { amountInr: 501, status: 'REFUNDED' }
+  });
+  let refundApiCalled = false;
+  const reconcileHandler = createReconcileOrRefundDonationHandler({
+    store,
+    verifyIdTokenFn: authByToken,
+    lookupAdminRoleFn: async (uid) => uid === 'admin_1',
+    getRazorpayCredentials: () => ({ keyId, keySecret }),
+    fetchImpl: async () => {
+      refundApiCalled = true;
+      return { ok: true, json: async () => ({ id: 'rfnd_should_not_run' }) };
+    }
+  });
+  const rDoubleRefund = createMockRes();
+  await reconcileHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer admin_tok' },
+      body: { donationId: refundedSeed.donationId, action: 'REFUND', reason: 'Retry test' }
+    },
+    rDoubleRefund
+  );
+  assert.equal(rDoubleRefund.statusCode, 409);
+  assert.equal(rDoubleRefund.body.error, 'ALREADY_REFUNDED');
+  assert.equal(refundApiCalled, false);
+});
+
+test('Firestore payment store transactions: idempotent receipt issuance, refund lock (409 REFUND_IN_PROGRESS), lock release on API error, and idempotent refund', async () => {
+  const collections = new Map();
+  let autoId = 1;
+
+  function ensureCol(name) {
+    if (!collections.has(name)) collections.set(name, new Map());
+    return collections.get(name);
+  }
+
+  function makeRef(colName, docId) {
+    return {
+      colName,
+      id: docId,
+      async get() {
+        const data = ensureCol(colName).get(docId);
+        return {
+          exists: data !== undefined,
+          id: docId,
+          ref: this,
+          data: () => (data === undefined ? undefined : { ...data })
+        };
+      },
+      async update(patch) {
+        const col = ensureCol(colName);
+        if (!col.has(docId)) throw new Error(`Missing doc ${colName}/${docId}`);
+        col.set(docId, { ...col.get(docId), ...patch });
+      }
+    };
+  }
+
+  const fakeDb = {
+    collection(colName) {
+      return {
+        doc(docId) {
+          return makeRef(colName, docId || `auto_${autoId++}`);
+        },
+        where(field, op, value) {
+          return {
+            limit() {
+              return {
+                async get() {
+                  const docs = [];
+                  for (const [id, data] of ensureCol(colName).entries()) {
+                    if (op === '==' && data[field] === value) {
+                      docs.push({ id, ref: makeRef(colName, id), data: () => ({ ...data }) });
+                    }
+                  }
+                  return { empty: docs.length === 0, docs };
+                }
+              };
+            }
+          };
+        }
+      };
+    },
+    async runTransaction(fn) {
+      const staged = [];
+      const tx = {
+        async get(ref) {
+          return ref.get();
+        },
+        update(ref, patch) {
+          staged.push({ type: 'update', ref, patch });
+        },
+        set(ref, data, opts = {}) {
+          staged.push({ type: 'set', ref, data, opts });
+        }
+      };
+      const result = await fn(tx);
+      for (const op of staged) {
+        const col = ensureCol(op.ref.colName);
+        if (op.type === 'update') {
+          col.set(op.ref.id, { ...(col.get(op.ref.id) || {}), ...op.patch });
+        } else if (op.type === 'set') {
+          col.set(
+            op.ref.id,
+            op.opts && op.opts.merge ? { ...(col.get(op.ref.id) || {}), ...op.data } : { ...op.data }
+          );
+        }
+      }
+      return result;
+    },
+    batch() {
+      const ops = [];
+      return {
+        update(ref, patch) {
+          ops.push({ type: 'update', ref, patch });
+        },
+        set(ref, data, opts = {}) {
+          ops.push({ type: 'set', ref, data, opts });
+        },
+        async commit() {
+          for (const op of ops) {
+            const col = ensureCol(op.ref.colName);
+            if (op.type === 'update') {
+              col.set(op.ref.id, { ...(col.get(op.ref.id) || {}), ...op.patch });
+            } else {
+              col.set(
+                op.ref.id,
+                op.opts && op.opts.merge ? { ...(col.get(op.ref.id) || {}), ...op.data } : { ...op.data }
+              );
+            }
+          }
+        }
+      };
+    }
+  };
+
+  // Seed one pending Razorpay donation
+  ensureCol('donations').set('don_tx_1', {
+    donorUid: 'donor_tx',
+    donorName: 'Sita Devi',
+    amountInr: 1001,
+    paymentMode: 'RAZORPAY',
+    orderId: 'order_tx_1',
+    paymentId: 'pay_tx_1',
+    paymentStatus: 'PENDING_VERIFICATION'
+  });
+
+  const store = createFirestorePaymentStore(fakeDb, { serverTimestamp: () => 'SERVER_TS' });
+
+  // 1. Atomic markDonationVerifiedAndIssueReceipt called twice creates only 1 audit log & keeps same receiptNumber
+  const v1 = await store.markDonationVerifiedAndIssueReceipt({
+    donationId: 'don_tx_1',
+    receiptNumber: 'JBGS-TX-001',
+    paymentId: 'pay_tx_1',
+    orderId: 'order_tx_1',
+    paymentMode: 'RAZORPAY',
+    actorUid: 'RAZORPAY_WEBHOOK',
+    actorName: 'Webhook'
+  });
+  const v2 = await store.markDonationVerifiedAndIssueReceipt({
+    donationId: 'don_tx_1',
+    receiptNumber: 'JBGS-TX-002',
+    paymentId: 'pay_tx_1',
+    orderId: 'order_tx_1',
+    paymentMode: 'RAZORPAY',
+    actorUid: 'admin_1',
+    actorName: 'Admin'
+  });
+  assert.equal(v1.alreadyVerified, false);
+  assert.equal(v2.alreadyVerified, true);
+  assert.equal(v2.receiptNumber, 'JBGS-TX-001');
+  assert.equal(ensureCol('donationReceipts').get('don_tx_1').receiptNumber, 'JBGS-TX-001');
+  assert.equal(ensureCol('donation_receipts').get('don_tx_1').receiptNumber, 'JBGS-TX-001');
+  assert.equal(ensureCol('donationAuditLogs').size, 1);
+
+  // 2. Concurrent refund lock blocks second request with 409 REFUND_IN_PROGRESS
+  const lock1 = await store.tryAcquireRefundLock({ donationId: 'don_tx_1', actorUid: 'admin_1' });
+  assert.equal(lock1.acquired, true);
+  const lock2 = await store.tryAcquireRefundLock({ donationId: 'don_tx_1', actorUid: 'admin_2' });
+  assert.equal(lock2.acquired, false);
+  assert.equal(lock2.reason, 'REFUND_IN_PROGRESS');
+
+  // 3. Releasing lock after Razorpay refund API error allows safe retry via reconcile handler
+  await store.releaseRefundLock({ donationId: 'don_tx_1' });
+  assert.equal(ensureCol('donations').get('don_tx_1').refundStatus, 'FAILED');
+
+  let apiCalls = 0;
+  const reconcileHandler = createReconcileOrRefundDonationHandler({
+    store,
+    verifyIdTokenFn: async () => ({ uid: 'admin_1', email: 'admin@example.com' }),
+    lookupAdminRoleFn: async () => true,
+    getRazorpayCredentials: () => ({ keyId: 'rzp_test_k', keySecret: 'rzp_test_s' }),
+    fetchImpl: async () => {
+      apiCalls++;
+      if (apiCalls === 1) {
+        return { ok: false, status: 502, text: async () => 'gateway_timeout', json: async () => ({}) };
+      }
+      return { ok: true, status: 200, text: async () => '{"id":"rfnd_ok_1"}', json: async () => ({ id: 'rfnd_ok_1' }) };
+    }
+  });
+
+  const resFail = createMockRes();
+  await reconcileHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer admin_tok' },
+      body: { donationId: 'don_tx_1', action: 'REFUND', reason: 'Duplicate payment' }
+    },
+    resFail
+  );
+  assert.equal(resFail.statusCode, 502);
+  assert.equal(ensureCol('donations').get('don_tx_1').refundStatus, 'FAILED');
+  assert.equal(ensureCol('donations').get('don_tx_1').paymentStatus, 'VERIFIED_SUCCESS');
+
+  const resOk = createMockRes();
+  await reconcileHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer admin_tok' },
+      body: { donationId: 'don_tx_1', action: 'REFUND', reason: 'Duplicate payment' }
+    },
+    resOk
+  );
+  assert.equal(resOk.statusCode, 200);
+  assert.equal(ensureCol('donations').get('don_tx_1').paymentStatus, 'REFUNDED');
+  assert.equal(ensureCol('donations').get('don_tx_1').refundStatus, 'PROCESSED');
+
+  // 4. Calling markDonationRefunded again is an idempotent no-op
+  const auditCountAfterRefund = ensureCol('donationAuditLogs').size;
+  const rAgain = await store.markDonationRefunded({
+    donationId: 'don_tx_1',
+    refundRef: 'rfnd_ok_1',
+    actorUid: 'admin_1',
+    actorName: 'Admin'
+  });
+  assert.equal(rAgain.alreadyRefunded, true);
+  assert.equal(ensureCol('donationAuditLogs').size, auditCountAfterRefund);
+});
+
+

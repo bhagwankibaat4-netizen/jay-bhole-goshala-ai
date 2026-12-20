@@ -216,8 +216,17 @@ fun DonationAndAdoptionScreen(
                                 .clip(RoundedCornerShape(10.dp))
                         )
                         Column {
-                            Text(GosalaBrand.NAME_HI, fontWeight = FontWeight.Bold, color = ForestGreen)
-                            Text(GosalaBrand.ADDRESS_HI, style = MaterialTheme.typography.labelSmall)
+                            Text(str(language, GosalaBrand.NAME_HI, GosalaBrand.SOCIETY_NAME_EN), fontWeight = FontWeight.Bold, color = ForestGreen)
+                            Text(str(language, GosalaBrand.ADDRESS_HI, GosalaBrand.ADDRESS_EN), style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = str(
+                                    language,
+                                    "सोसायटी पंजीयन: ${GosalaBrand.SOCIETY_REG_NUMBER} • गौशाला पंजीयन: ${GosalaBrand.GAUSHALA_REG_NUMBER}",
+                                    "Society Reg.: ${GosalaBrand.SOCIETY_REG_NUMBER} • Gaushala Reg.: ${GosalaBrand.GAUSHALA_REG_NUMBER}"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     HorizontalDivider()

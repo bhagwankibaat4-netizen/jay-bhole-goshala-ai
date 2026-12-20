@@ -31,6 +31,10 @@ interface EmailAuthGateway {
     suspend fun signUpWithEmail(name: String, email: String, password: String): AuthActionResult
     suspend fun signInWithEmail(email: String, password: String): AuthActionResult
     suspend fun sendPasswordReset(email: String): AuthActionResult
+    suspend fun resendEmailVerification(): AuthActionResult = AuthActionResult.Failure(
+        messageHi = "सत्यापन ईमेल सेवा उपलब्ध नहीं है।",
+        messageEn = "Email verification service is unavailable."
+    )
 }
 
 data class AuthFormValidation(

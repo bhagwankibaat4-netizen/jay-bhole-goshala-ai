@@ -1901,15 +1901,16 @@ class GosalaRepository(
         if (safeStatus == "REFUNDED" && session.role != UserRole.ADMIN) {
             return Result.failure(SecurityException("रिफंड स्थिति केवल Admin दर्ज कर सकते हैं।"))
         }
+        if (safeStatus == "VERIFIED_SUCCESS") {
+            return Result.failure(SecurityException("दान सत्यापन केवल सुरक्षित सर्वर (reconcileOrRefundDonation) के माध्यम से ही किया जा सकता है।"))
+        }
         val reconStatus = when (safeStatus) {
-            "VERIFIED_SUCCESS" -> "ADMIN_VERIFIED"
             "FAILED" -> "FAILED"
             "CANCELLED" -> "CANCELLED"
             "REFUNDED" -> "REFUNDED"
             else -> "PENDING"
         }
         val txStatus = when (safeStatus) {
-            "VERIFIED_SUCCESS" -> "SUCCESS"
             "FAILED" -> "FAILED"
             "CANCELLED" -> "CANCELLED"
             "REFUNDED" -> "REFUNDED"
@@ -1918,41 +1919,12 @@ class GosalaRepository(
 
         return safeWrite("donations/$donationId", OperationType.UPDATE) {
             val docRef = db.collection("donations").document(donationId)
-            val currentDon = runCatching {
-                docRef.get().await().toObject(Donation::class.java)
-            }.getOrNull()
-            if (safeStatus == "VERIFIED_SUCCESS" &&
-                currentDon != null &&
-                currentDon.paymentMode.equals("UPI", ignoreCase = true) &&
-                currentDon.paymentProviderRef.isNotBlank()
-            ) {
-                val refToVerify = currentDon.paymentProviderRef.trim()
-                val matchSnap = runCatching {
-                    db.collection("donations")
-                        .whereEqualTo("paymentProviderRef", refToVerify)
-                        .limit(10)
-                        .get()
-                        .await()
-                }.getOrNull()
-                val dupVerifiedExists = matchSnap?.documents?.any { d ->
-                    d.id != donationId &&
-                        d.getBoolean("archived") != true &&
-                        d.getString("paymentStatus").orEmpty().equals("VERIFIED_SUCCESS", ignoreCase = true)
-                } == true
-                if (dupVerifiedExists) {
-                    throw IllegalStateException("यह Transaction ID / UTR ($refToVerify) पहले से किसी अन्य सत्यापित दान में उपयोग हो चुका है।")
-                }
-            }
             val updates = mutableMapOf<String, Any>(
                 "paymentStatus" to safeStatus,
                 "transactionStatus" to txStatus,
                 "reconciliationStatus" to reconStatus,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            if (safeStatus == "VERIFIED_SUCCESS") {
-                updates["verifiedAt"] = FieldValue.serverTimestamp()
-                updates["verifiedBy"] = session.uid
-            }
             if ((safeStatus == "FAILED" || safeStatus == "CANCELLED") && reason.isNotBlank()) {
                 updates["failureReason"] = reason.trim().take(240)
             }
@@ -1969,37 +1941,6 @@ class GosalaRepository(
                 db.collection("payment_transactions").document("tx_$donationId")
                     .update(txUpdates)
                     .await()
-            }
-
-            if (safeStatus == "VERIFIED_SUCCESS") {
-                runCatching {
-                    val snap = docRef.get().await()
-                    val don = snap.toObject(Donation::class.java)
-                    if (don != null) {
-                        val rcptMap = buildDonationReceiptMirrorMap(
-                            donationId = donationId,
-                            donation = don,
-                            verifiedByUid = session.uid
-                        )
-                        db.collection("donation_receipts").document(donationId).set(rcptMap).await()
-                        db.collection("donationReceipts").document(donationId).set(rcptMap).await()
-                    }
-                }
-            }
-
-            runCatching {
-                db.collection("donationAuditLogs").document().set(
-                    mapOf(
-                        "actorUid" to session.uid,
-                        "actorName" to session.displayName.take(100),
-                        "actorRole" to session.role.name,
-                        "action" to "UPDATE_STATUS",
-                        "donationId" to donationId,
-                        "paymentStatus" to safeStatus,
-                        "summary" to "Donation status -> $safeStatus ${reason.take(80)}".trim(),
-                        "createdAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
             }
             logAudit(session, "UPDATE", "donations", donationId, "Donation status -> $safeStatus ${reason.take(80)}".trim())
         }
@@ -2066,6 +2007,9 @@ class GosalaRepository(
         if (donation.id.isBlank()) {
             return Result.failure(IllegalArgumentException("अमान्य दान आईडी।"))
         }
+        if (donation.paymentStatus.equals("VERIFIED_SUCCESS", ignoreCase = true)) {
+            return Result.failure(SecurityException("दान सत्यापन (VERIFIED_SUCCESS) केवल सुरक्षित सर्वर (reconcileOrRefundDonation) द्वारा ही सेट किया जा सकता है।"))
+        }
         return safeWrite("donations/${donation.id}", OperationType.UPDATE) {
             require(donation.donorName.isNotBlank() && donation.amountInr > 0.0) { "दाता का नाम व सही राशि आवश्यक है।" }
             db.collection("donations").document(donation.id).update(
@@ -2118,20 +2062,7 @@ class GosalaRepository(
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-            runCatching {
-                db.collection("donationAuditLogs").document().set(
-                    mapOf(
-                        "actorUid" to session.uid,
-                        "actorName" to session.displayName.take(100),
-                        "actorRole" to session.role.name,
-                        "action" to actionName,
-                        "donationId" to donationId,
-                        "paymentStatus" to curStatus,
-                        "summary" to summaryText,
-                        "createdAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
+            // donationAuditLogs is trusted-backend-only; client records general auditLogs below.
             if (curStatus == "VERIFIED_SUCCESS") {
                 docRef.update(
                     mapOf(

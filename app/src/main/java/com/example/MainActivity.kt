@@ -126,28 +126,38 @@ class MainActivity : ComponentActivity() {
             }
 
             var bootstrap by remember { mutableStateOf<FirebaseBootstrap?>(null) }
+            var bootstrapError by remember { mutableStateOf<String?>(null) }
+            var bootstrapRetryKey by remember { mutableStateOf(0) }
 
-            LaunchedEffect(Unit) {
+            LaunchedEffect(bootstrapRetryKey) {
                 if (bootstrap == null) {
-                    val initialized = withContext(Dispatchers.IO) {
-                        val loader = appContext.imageLoader
-                        loader.enqueue(
-                            ImageRequest.Builder(appContext)
-                                .data(R.drawable.img_hero_goshala)
-                                .allowHardware(false)
-                                .build()
-                        )
-                        loader.enqueue(
-                            ImageRequest.Builder(appContext)
-                                .data(R.drawable.img_official_goshala_logo)
-                                .allowHardware(false)
-                                .build()
-                        )
-                        val db = FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
-                        val authRepo = AuthSessionRepository(db, Firebase.auth)
-                        FirebaseBootstrap(db = db, authRepo = authRepo)
+                    bootstrapError = null
+                    try {
+                        val initialized = withContext(Dispatchers.IO) {
+                            val loader = appContext.imageLoader
+                            loader.enqueue(
+                                ImageRequest.Builder(appContext)
+                                    .data(R.drawable.img_hero_goshala)
+                                    .allowHardware(false)
+                                    .build()
+                            )
+                            loader.enqueue(
+                                ImageRequest.Builder(appContext)
+                                    .data(R.drawable.img_official_goshala_logo)
+                                    .allowHardware(false)
+                                    .build()
+                            )
+                            val db = FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
+                            val authRepo = AuthSessionRepository(db, Firebase.auth)
+                            FirebaseBootstrap(db = db, authRepo = authRepo)
+                        }
+                        bootstrap = initialized
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        android.util.Log.e("MainActivity", "Firebase startup bootstrap failed", e)
+                        bootstrapError = e.localizedMessage ?: "Firebase initialization failed"
                     }
-                    bootstrap = initialized
                 }
             }
 
@@ -355,17 +365,33 @@ class MainActivity : ComponentActivity() {
                                         testTag = if (activeBootstrap == null) "splash_official_logo" else "session_loading_official_logo"
                                     )
                                     Text(
-                                        text = if (activeBootstrap == null) {
+                                        text = if (bootstrapError != null) {
+                                            str(
+                                                language,
+                                                "ऐप शुरू करने में समस्या आई।\nकृपया इंटरनेट जाँचकर पुनः प्रयास करें।",
+                                                "Could not start the app.\nPlease check your connection and retry."
+                                            )
+                                        } else if (activeBootstrap == null) {
                                             str(language, GosalaBrand.NAME_HI, GosalaBrand.NAME_EN)
                                         } else {
                                             str(language, "जय भोले गौशाला समिति\nसत्यापित सत्र लोड हो रहा है...", "Verifying role & loading session...")
                                         },
                                         style = if (activeBootstrap == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = if (bootstrapError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                         textAlign = TextAlign.Center
                                     )
-                                    CircularProgressIndicator(color = ForestGreen)
+                                    if (bootstrapError != null) {
+                                        Button(
+                                            onClick = { bootstrapRetryKey++ },
+                                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                                            modifier = Modifier.testTag("bootstrap_retry_button")
+                                        ) {
+                                            Text(str(language, "पुनः प्रयास करें", "Retry"))
+                                        }
+                                    } else {
+                                        CircularProgressIndicator(color = ForestGreen)
+                                    }
                                 }
                             }
                         },
@@ -599,9 +625,18 @@ private fun GosalaAuthenticatedShell(
             .joinToString("|") { (k, v) -> "$k:${v.sorted().joinToString(",")}" }
     }
     val appContext = LocalContext.current.applicationContext
-    LaunchedEffect(appContext) {
-        withContext(Dispatchers.IO) {
-            AdMobInitializer.initializeOnce(appContext)
+    val hostContextForAds = LocalContext.current
+    LaunchedEffect(appContext, hostContextForAds) {
+        if (AdMobConfig.isAdsEnabledForBuild()) {
+            AdMobConsentManager.requestConsentIfNeeded(
+                activity = hostContextForAds.findHostActivity(),
+                adsEnabled = true
+            ) { canRequest ->
+                if (canRequest) {
+                    AdMobInitializer.initializeOnce(appContext)
+                    AdMobInterstitialManager.preload(appContext)
+                }
+            }
         }
     }
     LaunchedEffect(db) {
@@ -738,14 +773,10 @@ private fun GosalaAuthenticatedShell(
     val hostContext = LocalContext.current
 
     var previousAdRoute by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        if (AdMobConfig.isAdsEnabledForBuild()) {
-            AdMobInterstitialManager.preload(appContext)
-        }
-    }
-    LaunchedEffect(currentRoute) {
+    val canRequestAds by AdMobConsentManager.canRequestAds.collectAsStateWithLifecycle()
+    LaunchedEffect(currentRoute, canRequestAds) {
         val prev = previousAdRoute
-        if (prev != null && prev != currentRoute) {
+        if (prev != null && prev != currentRoute && (BuildConfig.DEBUG || canRequestAds)) {
             AdMobInterstitialManager.onRouteTransition(
                 activity = hostContext.findHostActivity(),
                 fromRoute = prev,

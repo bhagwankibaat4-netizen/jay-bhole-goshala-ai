@@ -59,8 +59,9 @@ class AdMobBannerRobolectricTest {
         assertEquals("ca-app-pub-3940256099942544/6300978111", AdMobConfig.TEST_BANNER_AD_UNIT_ID)
         assertEquals("ca-app-pub-469597983896317~8127562449", AdMobConfig.LIVE_APP_ID)
         assertEquals("ca-app-pub-469597983896317/4627301139", AdMobConfig.LIVE_BANNER_AD_UNIT_ID)
-        assertTrue(AdMobConfig.isValidLiveAppId())
-        assertTrue(AdMobConfig.isValidLiveBannerAdUnitId())
+        // Current LIVE_* constants have 15 publisher digits instead of 16, so strict validation blocks them
+        assertFalse(AdMobConfig.isValidLiveAppId())
+        assertFalse(AdMobConfig.isValidLiveBannerAdUnitId())
         assertEquals(AdMobConfig.TEST_BANNER_AD_UNIT_ID, AdMobConfig.activeBannerAdUnitId())
         assertTrue(AdMobConfig.isUsingTestBanner())
 
@@ -74,7 +75,7 @@ class AdMobBannerRobolectricTest {
             AdMobConfig.activeBannerAdUnitId(useLiveAds = true, isDebugBuild = true)
         )
 
-        // Blank or invalid live ID in release safely returns ""
+        // Blank, invalid, or 15-digit live ID in release safely returns ""
         assertEquals(
             "",
             AdMobConfig.activeBannerAdUnitId(useLiveAds = true, liveBannerAdUnitId = "", isDebugBuild = false)
@@ -83,20 +84,30 @@ class AdMobBannerRobolectricTest {
             "",
             AdMobConfig.activeBannerAdUnitId(useLiveAds = true, liveBannerAdUnitId = "invalid-id", isDebugBuild = false)
         )
-
-        // Valid live ID becomes active in release ONLY when USE_LIVE_ADS = true
         assertEquals(
-            AdMobConfig.LIVE_BANNER_AD_UNIT_ID,
+            "",
             AdMobConfig.activeBannerAdUnitId(
                 useLiveAds = true,
                 liveBannerAdUnitId = AdMobConfig.LIVE_BANNER_AD_UNIT_ID,
                 isDebugBuild = false
             )
         )
+
+        // Valid 16-digit live ID becomes active in release ONLY when USE_LIVE_ADS = true
+        val valid16DigitBannerId = "ca-app-pub-1234567890123456/0987654321"
+        assertTrue(AdMobConfig.isValidLiveBannerAdUnitId(valid16DigitBannerId))
+        assertEquals(
+            valid16DigitBannerId,
+            AdMobConfig.activeBannerAdUnitId(
+                useLiveAds = true,
+                liveBannerAdUnitId = valid16DigitBannerId,
+                isDebugBuild = false
+            )
+        )
         assertFalse(
             AdMobConfig.isUsingTestBanner(
                 useLiveAds = true,
-                liveBannerAdUnitId = AdMobConfig.LIVE_BANNER_AD_UNIT_ID,
+                liveBannerAdUnitId = valid16DigitBannerId,
                 isDebugBuild = false
             )
         )
@@ -224,14 +235,14 @@ class AdMobBannerRobolectricTest {
     }
 
     @Test
-    fun `release build uses google test ads when USE_LIVE_ADS is false and blocks invalid live ids`() {
+    fun `release build disables ads when USE_LIVE_ADS is false and blocks invalid live ids`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
 
-        // In release builds with USE_LIVE_ADS = false, only Google Official Test Ads run (no live ads)
-        assertTrue(AdMobConfig.isAdsEnabledForBuild(isDebugBuild = false))
-        assertEquals(AdMobConfig.TEST_APP_ID, AdMobConfig.activeAppId(isDebugBuild = false))
-        assertEquals(AdMobConfig.TEST_BANNER_AD_UNIT_ID, AdMobConfig.activeBannerAdUnitId(isDebugBuild = false))
-        assertTrue(AdMobConfig.isUsingTestBanner(isDebugBuild = false))
+        // In release builds with USE_LIVE_ADS = false, ads are completely disabled (never ship test ads in release)
+        assertFalse(AdMobConfig.isAdsEnabledForBuild(isDebugBuild = false))
+        assertEquals("", AdMobConfig.activeAppId(isDebugBuild = false))
+        assertEquals("", AdMobConfig.activeBannerAdUnitId(isDebugBuild = false))
+        assertFalse(AdMobConfig.isUsingTestBanner(isDebugBuild = false))
 
         // Even if USE_LIVE_ADS = true but live IDs are missing/invalid or mistakenly set to test IDs, release stays disabled
         assertFalse(

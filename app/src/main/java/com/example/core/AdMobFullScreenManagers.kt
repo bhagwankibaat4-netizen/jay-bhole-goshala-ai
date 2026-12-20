@@ -340,7 +340,7 @@ object AdMobInterstitialManager {
                         status = AdInterstitialStatus.IDLE,
                         shownCount = _state.value.shownCount + 1
                     )
-                    preload(activity.applicationContext ?: activity, adsEnabled, adUnitId, isDebugBuild)
+                    preload(activity.applicationContext ?: activity, adsEnabled, adUnitId, isDebugBuild, useLiveAds)
                 }
 
                 override fun onAdFailedToShowFullScreenContent(adError: AdError) {

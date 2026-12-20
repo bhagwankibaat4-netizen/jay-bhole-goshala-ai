@@ -599,6 +599,7 @@ service cloud.firestore {
                        isValidUserProfile(incoming()) &&
                        incoming().userId == request.auth.uid &&
                        incoming().role == 'PUBLIC' &&
+                       (!('email' in request.auth.token) || request.auth.token.email == null || incoming().email.lower() == request.auth.token.email.lower()) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'role', 'preferredLanguage', 'createdAt', 'updatedAt']);
       allow update: if isSignedIn() &&
@@ -627,6 +628,7 @@ service cloud.firestore {
     function hasMatchingStaffInvite() {
       return isSignedIn() &&
              request.auth.token.email is string &&
+             request.auth.token.email_verified == true &&
              (
                exists(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower())) ||
                exists(/databases/$(database)/documents/staffInvites/$(request.auth.token.email))
@@ -689,6 +691,23 @@ service cloud.firestore {
                              !('employeeId' in matchingStaffInviteData()) ||
                              matchingStaffInviteData().employeeId == null ||
                              incoming().employeeId == matchingStaffInviteData().employeeId
+                           ) &&
+                           (
+                             !('name' in matchingStaffInviteData()) ||
+                             matchingStaffInviteData().name == null ||
+                             matchingStaffInviteData().name == '' ||
+                             incoming().name == matchingStaffInviteData().name
+                           ) &&
+                           (
+                             !('designation' in matchingStaffInviteData()) ||
+                             matchingStaffInviteData().designation == null ||
+                             matchingStaffInviteData().designation == '' ||
+                             incoming().designation == matchingStaffInviteData().designation
+                           ) &&
+                           (
+                             !('monthlySalary' in matchingStaffInviteData()) ||
+                             matchingStaffInviteData().monthlySalary == null ||
+                             incoming().monthlySalary == matchingStaffInviteData().monthlySalary
                            )
                          )
                        );
@@ -749,6 +768,8 @@ service cloud.firestore {
                        isValidId(cattleId) &&
                        isValidCattlePhoto(incoming()) &&
                        incoming().cattleId == cattleId &&
+                       incoming().uploadedBy == existing().uploadedBy &&
+                       incoming().createdAt == existing().createdAt &&
                        (isAdmin() || hasStaffPermission('cattle', 'EDIT') || hasStaffPermission('cattle', 'ADD'));
       allow delete: if isSignedIn() && isValidId(cattleId) && (isAdmin() || hasStaffPermission('cattle', 'DELETE'));
     }
@@ -971,7 +992,20 @@ service cloud.firestore {
                        isValidDonation(incoming()) &&
                        incoming().donorUid == existing().donorUid &&
                        incoming().createdAt == existing().createdAt &&
-                       (isAdmin() || hasStaffPermission('donations', 'EDIT'));
+                       (
+                         (
+                           existing().paymentStatus != 'VERIFIED_SUCCESS' &&
+                           incoming().paymentStatus != 'VERIFIED_SUCCESS' &&
+                           (isAdmin() || hasStaffPermission('donations', 'EDIT'))
+                         ) ||
+                         (
+                           isAdmin() &&
+                           existing().paymentStatus == 'VERIFIED_SUCCESS' &&
+                           incoming().paymentStatus in ['VERIFIED_SUCCESS', 'REFUNDED'] &&
+                           incoming().amountInr == existing().amountInr &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'updatedAt'])
+                         )
+                       );
       allow delete: if isSignedIn() &&
                        isValidId(donationId) &&
                        isAdmin() &&
@@ -1086,6 +1120,7 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isValidId(notifId) &&
                        isValidNotification(incoming()) &&
+                       incoming().createdBy == request.auth.uid &&
                        !isAdminOnlyDeletionAlert(notifId, incoming()) &&
                        (
                          isAdmin() ||
@@ -1176,11 +1211,7 @@ service cloud.firestore {
         hasStaffPermission('donations', 'VIEW') ||
         (!hasStaffDoc() && resource.data.donorUid == request.auth.uid)
       );
-      allow create, update: if isSignedIn() &&
-                               isValidId(receiptId) &&
-                               isValidDonationReceipt(incoming()) &&
-                               (isAdmin() || hasStaffPermission('donations', 'EDIT'));
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
 
     match /donationReceipts/{receiptId} {
@@ -1194,11 +1225,7 @@ service cloud.firestore {
         hasStaffPermission('donations', 'VIEW') ||
         (!hasStaffDoc() && resource.data.donorUid == request.auth.uid)
       );
-      allow create, update: if isSignedIn() &&
-                               isValidId(receiptId) &&
-                               isValidDonationReceipt(incoming()) &&
-                               (isAdmin() || hasStaffPermission('donations', 'EDIT'));
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
 
     match /paymentOrders/{orderId} {
@@ -1222,13 +1249,7 @@ service cloud.firestore {
 
     match /donationAuditLogs/{logId} {
       allow get, list: if isAdmin();
-      allow create: if isSignedIn() &&
-                       isValidId(logId) &&
-                       incoming().actorUid == request.auth.uid &&
-                       incoming().action is string && incoming().action.size() >= 1 && incoming().action.size() <= 60 &&
-                       incoming().summary is string && incoming().summary.size() <= 300 &&
-                       isValidTimestamp(incoming().createdAt);
-      allow update, delete: if false;
+      allow create, update, delete: if false;
     }
 
     match /auditLogs/{logId} {

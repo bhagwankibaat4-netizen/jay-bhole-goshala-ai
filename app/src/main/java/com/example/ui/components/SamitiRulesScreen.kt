@@ -70,7 +70,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.core.AppLanguage
 import com.example.core.GosalaBrand
+import com.example.core.str
 
 data class SamitiRegistrationField(
     val label: String,
@@ -89,13 +91,34 @@ object SamitiRulesContent {
     const val PAGE_TITLE = "समिति के नियम एवं कानून"
     const val PAGE_SUBTITLE = "जय भोले गौशाला समिति • सेवा, संरक्षण व पारदर्शिता नियमावली"
     const val REGISTRATION_SECTION_TITLE = "समिति पंजीयन विवरण"
-    const val PLACEHOLDER_VALUE = "[यहाँ बाद में भरेंगे]"
+    const val REGISTRATION_SECTION_TITLE_EN = "Society Registration Details"
 
     val registrationFields: List<SamitiRegistrationField> = listOf(
-        SamitiRegistrationField(label = "पंजीयन क्रमांक", value = PLACEHOLDER_VALUE),
-        SamitiRegistrationField(label = "पंजीयन दिनांक", value = PLACEHOLDER_VALUE),
-        SamitiRegistrationField(label = "पंजीयन कार्यालय", value = PLACEHOLDER_VALUE),
-        SamitiRegistrationField(label = "समिति का पूरा पता", value = PLACEHOLDER_VALUE)
+        SamitiRegistrationField(label = "पंजीयन क्रमांक", value = GosalaBrand.SOCIETY_REG_NUMBER),
+        SamitiRegistrationField(label = "पंजीयन दिनांक", value = GosalaBrand.SOCIETY_REG_DATE_HI),
+        SamitiRegistrationField(label = "पंजीयन अधिनियम", value = GosalaBrand.SOCIETY_ACT_HI),
+        SamitiRegistrationField(label = "पंजीयन प्राधिकारी", value = GosalaBrand.SOCIETY_AUTHORITY_HI),
+        SamitiRegistrationField(label = "पंजीकृत कार्यालय पता", value = GosalaBrand.SOCIETY_OFFICE_ADDRESS_HI)
+    )
+
+    val registrationFieldsEn: List<SamitiRegistrationField> = listOf(
+        SamitiRegistrationField(label = "Registration No.", value = GosalaBrand.SOCIETY_REG_NUMBER),
+        SamitiRegistrationField(label = "Registration Date", value = GosalaBrand.SOCIETY_REG_DATE_EN),
+        SamitiRegistrationField(label = "Registered Under", value = GosalaBrand.SOCIETY_ACT_EN),
+        SamitiRegistrationField(label = "Registration Authority", value = GosalaBrand.SOCIETY_AUTHORITY_EN),
+        SamitiRegistrationField(label = "Registered Office Address", value = GosalaBrand.SOCIETY_OFFICE_ADDRESS_EN)
+    )
+
+    val gaushalaRegistrationFields: List<SamitiRegistrationField> = listOf(
+        SamitiRegistrationField(label = "गौशाला पंजीयन क्रमांक", value = GosalaBrand.GAUSHALA_REG_NUMBER),
+        SamitiRegistrationField(label = "पूर्व पंजीयन दिनांक", value = GosalaBrand.GAUSHALA_REG_DATE),
+        SamitiRegistrationField(label = "पिन कोड", value = GosalaBrand.GAUSHALA_PIN_CODE)
+    )
+
+    val gaushalaRegistrationFieldsEn: List<SamitiRegistrationField> = listOf(
+        SamitiRegistrationField(label = "Gaushala Reg. No.", value = GosalaBrand.GAUSHALA_REG_NUMBER),
+        SamitiRegistrationField(label = "Existing Reg. Date", value = GosalaBrand.GAUSHALA_REG_DATE),
+        SamitiRegistrationField(label = "PIN Code", value = GosalaBrand.GAUSHALA_PIN_CODE)
     )
 
     val rules: List<SamitiRuleItem> = listOf(
@@ -294,6 +317,7 @@ object SamitiRulesContent {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SamitiRulesDialog(
+    language: AppLanguage = AppLanguage.HINDI,
     onDismiss: () -> Unit
 ) {
     Dialog(
@@ -317,7 +341,7 @@ fun SamitiRulesDialog(
                         title = {
                             Column {
                                 Text(
-                                    text = SamitiRulesContent.PAGE_TITLE,
+                                    text = str(language, SamitiRulesContent.PAGE_TITLE, "Society Rules & Regulations"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -325,7 +349,7 @@ fun SamitiRulesDialog(
                                     modifier = Modifier.testTag("samiti_rules_topbar_title")
                                 )
                                 Text(
-                                    text = GosalaBrand.NAME_HI,
+                                    text = str(language, GosalaBrand.SOCIETY_NAME_HI, GosalaBrand.SOCIETY_NAME_EN),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                                     maxLines = 1,
@@ -378,9 +402,9 @@ fun SamitiRulesDialog(
                             SamitiRulesHeaderCard()
                         }
 
-                        // Separate Registration Details Card (exact placeholders preserved)
+                        // Official Society Registration & Separate Existing Gaushala Registration Card
                         item(key = "samiti_registration_details") {
-                            SamitiRegistrationDetailsCard()
+                            SamitiRegistrationDetailsCard(language = language)
                         }
 
                         // Rules Section Divider Heading
@@ -495,102 +519,28 @@ private fun SamitiRulesHeaderCard() {
 }
 
 @Composable
-private fun SamitiRegistrationDetailsCard() {
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
-        ),
-        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outlineVariant),
+private fun SamitiRegistrationDetailsCard(language: AppLanguage = AppLanguage.HINDI) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("samiti_registration_section")
+            .testTag("samiti_registration_section"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AccountBalance,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Column {
-                    Text(
-                        text = SamitiRulesContent.REGISTRATION_SECTION_TITLE,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                    Text(
-                        text = "आधिकारिक पंजीयन प्रविष्टि (प्रारूप)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SamitiRulesContent.registrationFields.forEachIndexed { index, field ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Text(
-                                text = "${field.label}:",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(0.46f)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = field.value,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.weight(0.54f)
-                            )
-                        }
-                        if (index < SamitiRulesContent.registrationFields.lastIndex) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
-                        }
-                    }
-                }
-            }
-
-            Text(
-                text = "नोट: उपरोक्त पंजीयन विवरण आधिकारिक प्रमाण-पत्र व कार्यालय अभिलेखों की पुष्टि के उपरांत समिति द्वारा भरे जाएंगे।",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        SocietyAndGaushalaRegistrationCard(
+            language = language,
+            compact = false,
+            testTag = "samiti_registration_card"
+        )
+        Text(
+            text = str(
+                language,
+                "नोट: आधिकारिक सोसायटी पंजीयन (प्रमाण-पत्र अनुसार पंजीकृत कार्यालय पता) एवं पूर्व गौशाला पंजीयन (2404) व वास्तविक संचालन पता अलग-अलग अभिलेख हैं। किसी भी विधिक अंतर या पते के स्पष्टीकरण हेतु मूल प्रमाण-पत्र मान्य होंगे।",
+                "Note: Official Society Registration (Registered Office Address as per certificate) and existing Gaushala Registration (2404) with operational address are separate records. Original certificates govern in case of any legal discrepancy."
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
     }
 }
 

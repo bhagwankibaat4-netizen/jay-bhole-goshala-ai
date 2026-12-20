@@ -88,7 +88,7 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
-googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.ERROR }
 
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
@@ -134,8 +134,9 @@ dependencies {
   // implementation(libs.okhttp)
   // implementation(libs.play.services.location)
   implementation(libs.play.services.ads)
+  implementation(libs.user.messaging.platform)
   // implementation(libs.retrofit)
-  implementation("com.google.zxing:core:3.5.3")
+  implementation(libs.zxing.core)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

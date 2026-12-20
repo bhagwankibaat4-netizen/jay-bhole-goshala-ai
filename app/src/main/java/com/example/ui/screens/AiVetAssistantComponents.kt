@@ -39,7 +39,7 @@ import com.example.ui.theme.*
 
 internal fun openExternalUrl(context: Context, rawUrl: String): Boolean {
     val clean = rawUrl.trim()
-    if (!clean.startsWith("https://", ignoreCase = true) && !clean.startsWith("http://", ignoreCase = true)) {
+    if (!clean.startsWith("https://", ignoreCase = true)) {
         return false
     }
     return runCatching {

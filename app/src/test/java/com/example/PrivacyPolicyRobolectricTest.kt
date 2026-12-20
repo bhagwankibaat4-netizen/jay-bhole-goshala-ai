@@ -59,9 +59,12 @@ class PrivacyPolicyRobolectricTest {
             "AdMob",
             "AD_ID",
             "Jay Bhole Gosala Samiti",
+            "Jay Bhole Goshala Samiti",
             "जय भोले गौशाला समिति",
+            "02/44/01/28749/26",
             "2404",
             "21/04/2022",
+            "476115",
             "jaybholegoshalasamiti0@gmail.com",
             "8818846152",
             PrivacyPolicyInfo.WEB_URL
@@ -70,8 +73,31 @@ class PrivacyPolicyRobolectricTest {
             assertTrue("English privacy policy missing: $required", enText.contains(required))
         }
 
+        assertEquals(
+            "ग्राम मेहदोरा, तहसील पोरसा, विकासखंड पोरसा, जिला मुरैना, मध्य प्रदेश – 476115.",
+            PrivacyPolicyInfo.CONTACT_ADDRESS_HI
+        )
+        assertEquals(
+            "Village Mehdora, Tehsil Porsa, Block Porsa, District Morena, Madhya Pradesh – 476115.",
+            PrivacyPolicyInfo.CONTACT_ADDRESS_EN
+        )
         assertTrue(hiText.contains(PrivacyPolicyInfo.CONTACT_ADDRESS_HI))
         assertTrue(enText.contains(PrivacyPolicyInfo.CONTACT_ADDRESS_EN))
+
+        assertTrue(hiText.contains("16/12/2026"))
+        assertTrue(hiText.contains(PrivacyPolicyInfo.SOCIETY_ACT_HI))
+        assertTrue(hiText.contains(PrivacyPolicyInfo.SOCIETY_AUTHORITY_HI))
+        assertTrue(hiText.contains(PrivacyPolicyInfo.SOCIETY_OFFICE_ADDRESS_HI))
+
+        assertTrue(enText.contains("16/12/2026"))
+        assertTrue(enText.contains(PrivacyPolicyInfo.SOCIETY_ACT_EN))
+        assertTrue(enText.contains(PrivacyPolicyInfo.SOCIETY_AUTHORITY_EN))
+        assertTrue(enText.contains(PrivacyPolicyInfo.SOCIETY_OFFICE_ADDRESS_EN))
+
+        for (unverifiedClaim in listOf("PAN", "80G", "12A")) {
+            assertFalse("Hindi policy must not invent $unverifiedClaim", Regex("\\b$unverifiedClaim\\b").containsMatchIn(hiText))
+            assertFalse("English policy must not invent $unverifiedClaim", Regex("\\b$unverifiedClaim\\b").containsMatchIn(enText))
+        }
 
         for (placeholder in listOf(
             "[OFFICIAL_CONTACT_EMAIL]",

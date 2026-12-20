@@ -614,7 +614,7 @@ object QrAndExportUtils {
         }
         val orgAddrPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#E6F2EC")
-            textSize = 9.5f
+            textSize = 8.4f
         }
         canvas.drawText(if (isEn) GosalaBrand.NAME_EN else GosalaBrand.NAME_HI, 130f, 68f, orgTitlePaint)
         canvas.drawText(
@@ -624,7 +624,7 @@ object QrAndExportUtils {
             orgSubPaint
         )
         val addrText = if (isEn) GosalaBrand.ADDRESS_EN else GosalaBrand.ADDRESS_HI
-        canvas.drawText(addrText.take(66), 130f, 108f, orgAddrPaint)
+        canvas.drawText(addrText.take(96), 130f, 108f, orgAddrPaint)
 
         // Animal ID Badge in Header Right
         val badgeRect = RectF(pageWidth - 168f, 46f, pageWidth - 42f, 94f)
@@ -822,7 +822,12 @@ object QrAndExportUtils {
             canvas.drawRoundRect(cellRect, 8f, 8f, qrBoxFill)
             canvas.drawRoundRect(cellRect, 8f, 8f, subtleBorder)
             canvas.drawText(lbl, 56f, y + 14f, labelPaint)
-            canvas.drawText(value.take(78), 56f, y + 30f, valuePaint)
+            val rowValuePaint = if (value.length > 78) {
+                Paint(valuePaint).apply { textSize = 9.2f }
+            } else {
+                valuePaint
+            }
+            canvas.drawText(value.take(120), 56f, y + 30f, rowValuePaint)
             y += 44f
         }
 
@@ -1113,7 +1118,7 @@ object QrAndExportUtils {
         }
         val addrWhitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 9f
+            textSize = 8.2f
         }
         val badgeFillPaint = Paint().apply { color = Color.parseColor("#DCFCE7") }
         val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1160,8 +1165,22 @@ object QrAndExportUtils {
         canvas.drawText(
             if (isEn) GosalaBrand.ADDRESS_EN else GosalaBrand.ADDRESS_HI,
             120f,
-            104f,
+            102f,
             addrWhitePaint
+        )
+        val regLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F4E4BD")
+            textSize = 8.2f
+        }
+        canvas.drawText(
+            if (isEn) {
+                "Society Reg.: ${GosalaBrand.SOCIETY_REG_NUMBER} | Gaushala Reg.: ${GosalaBrand.GAUSHALA_REG_NUMBER}"
+            } else {
+                "सोसायटी पंजीयन: ${GosalaBrand.SOCIETY_REG_NUMBER} | गौशाला पंजीयन: ${GosalaBrand.GAUSHALA_REG_NUMBER}"
+            },
+            120f,
+            118f,
+            regLinePaint
         )
 
         // Verified status banner
@@ -1228,7 +1247,9 @@ object QrAndExportUtils {
         } else ""
         return if (isEn) {
             buildString {
-                appendLine("${GosalaBrand.NAME_EN} — Verified Donation Receipt")
+                appendLine("${GosalaBrand.SOCIETY_NAME_EN} — Verified Donation Receipt")
+                appendLine(GosalaBrand.ADDRESS_EN)
+                appendLine("Society Reg.: ${GosalaBrand.SOCIETY_REG_NUMBER} | Gaushala Reg.: ${GosalaBrand.GAUSHALA_REG_NUMBER}")
                 appendLine("Receipt No.: ${donation.receiptNumber}")
                 appendLine("Donor: $donorShown")
                 appendLine("Amount: ₹${donation.amountInr.toLong()}")
@@ -1241,7 +1262,9 @@ object QrAndExportUtils {
             }
         } else {
             buildString {
-                appendLine("${GosalaBrand.NAME_HI} — सत्यापित दान रसीद")
+                appendLine("${GosalaBrand.SOCIETY_NAME_HI} — सत्यापित दान रसीद")
+                appendLine(GosalaBrand.ADDRESS_HI)
+                appendLine("सोसायटी पंजीयन: ${GosalaBrand.SOCIETY_REG_NUMBER} | गौशाला पंजीयन: ${GosalaBrand.GAUSHALA_REG_NUMBER}")
                 appendLine("रसीद संख्या: ${donation.receiptNumber}")
                 appendLine("दानदाता: $donorShown")
                 appendLine("दान राशि: ₹${donation.amountInr.toLong()}")

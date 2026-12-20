@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
@@ -24,9 +25,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -94,6 +99,7 @@ fun AuthScreen(
     googleSignInDispatcher: ((Context, CredentialManager, CoroutineScope, () -> Unit, (String) -> Unit, () -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val hostActivity = remember(context) { context.findHostActivity() }
     val composeScope = rememberCoroutineScope()
     val executionScope = remember(hostActivity, composeScope) {
@@ -238,13 +244,13 @@ fun AuthScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .imePadding()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .imePadding()
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -372,7 +378,7 @@ fun AuthScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf(
                             Triple(LoginPortal.PUBLIC, str(language, "सार्वजनिक", "Public"), Icons.Default.VolunteerActivism),
@@ -380,20 +386,63 @@ fun AuthScreen(
                             Triple(LoginPortal.ADMIN, str(language, "प्रशासक", "Admin"), Icons.Default.AdminPanelSettings)
                         ).forEach { (portal, label, icon) ->
                             val selected = selectedPortal == portal
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    authError = null
-                                    onSelectPortal(portal)
-                                },
-                                leadingIcon = {
-                                    Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                                label = { Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+                            val containerColor = if (selected) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            }
+                            val contentColor = if (selected) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            val borderColor = if (selected) {
+                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = containerColor,
+                                contentColor = contentColor,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .selectable(
+                                        selected = selected,
+                                        role = Role.Tab,
+                                        onClick = {
+                                            authError = null
+                                            onSelectPortal(portal)
+                                        }
+                                    )
                                     .testTag("portal_chip_${portal.name.lowercase()}")
-                            )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -489,28 +538,76 @@ fun AuthScreen(
                                 color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
                             )
                         }
-                        if (showGoogleRetry || sessionError != null) {
+                        val needsEmailVerification = displayedError.contains("सत्यापन", ignoreCase = true) ||
+                            displayedError.contains("verification", ignoreCase = true)
+                        if (showGoogleRetry || sessionError != null || (needsEmailVerification && emailAuthGateway != null)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                             ) {
-                                OutlinedButton(
-                                    onClick = { triggerGoogleSignIn() },
-                                    enabled = !isAnyBusy,
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("auth_retry_google_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Refresh,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = str(language, "पुनः प्रयास करें (Retry)", "Retry Google Login"),
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                if (needsEmailVerification && emailAuthGateway != null) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (isAnyBusy) return@OutlinedButton
+                                            isEmailBusy = true
+                                            composeScope.launch {
+                                                val result = try {
+                                                    emailAuthGateway.resendEmailVerification()
+                                                } finally {
+                                                    isEmailBusy = false
+                                                }
+                                                when (result) {
+                                                    is AuthActionResult.Success -> {
+                                                        successBanner = str(
+                                                            language,
+                                                            result.messageHi ?: "सत्यापन ईमेल भेज दिया गया है।",
+                                                            result.messageEn ?: "Verification email sent."
+                                                        )
+                                                    }
+                                                    is AuthActionResult.Failure -> {
+                                                        authError = str(language, result.messageHi, result.messageEn)
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        enabled = !isAnyBusy,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("auth_resend_verification_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.MarkEmailRead,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = str(language, "सत्यापन ईमेल भेजें", "Resend Verification"),
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (showGoogleRetry || sessionError != null) {
+                                    OutlinedButton(
+                                        onClick = { triggerGoogleSignIn() },
+                                        enabled = !isAnyBusy,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("auth_retry_google_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = str(language, "पुनः प्रयास करें (Retry)", "Retry Google Login"),
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -651,6 +748,40 @@ fun AuthScreen(
             }
 
             Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 540.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = { runCatching { uriHandler.openUri(PrivacyPolicyInfo.TERMS_OF_SERVICE_URL) } },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("auth_terms_link")
+                ) {
+                    Text(
+                        text = str(language, "सेवा की शर्तें", "Terms of Service"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ForestGreen,
+                        textDecoration = TextDecoration.Underline
+                    )
+                }
+                TextButton(
+                    onClick = { runCatching { uriHandler.openUri(PrivacyPolicyInfo.ACCOUNT_DELETION_URL) } },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("auth_delete_account_link")
+                ) {
+                    Text(
+                        text = str(language, "खाता हटाएँ", "Delete Account"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ForestGreen,
+                        textDecoration = TextDecoration.Underline
+                    )
+                }
+            }
             Text(
                 text = PrivacyPolicyInfo.WEB_URL,
                 style = MaterialTheme.typography.labelSmall,
@@ -671,6 +802,7 @@ fun AuthScreen(
 
     if (showSamitiRules) {
         SamitiRulesDialog(
+            language = language,
             onDismiss = { showSamitiRules = false }
         )
     }

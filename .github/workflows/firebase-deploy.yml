@@ -80,8 +80,13 @@ jobs:
 
           echo "Verified Firebase Project ID: $EXPECTED_FIREBASE_PROJECT_ID"
 
-      - name: Run Digital Cow ID Card Web Unit Tests
-        run: node --test hosting/app.test.mjs
+      - name: Run Hosting, Functions, and Diagnostics Unit Tests
+        run: |
+          set -euo pipefail
+          node --test hosting/app.test.mjs
+          node --test functions/*.test.js
+          node --test firebase-diagnostics.test.js
+          grep -q "allow create, update, delete: if false;" firestore.rules
 
       - name: Validate FIREBASE_SERVICE_ACCOUNT Secret
         env:
@@ -116,7 +121,7 @@ jobs:
           DEPLOY_TARGET: ${{ inputs.deploy_target }}
         run: |
           set -euo pipefail
-          npx --yes firebase-tools@13 deploy \
+          npx --yes firebase-tools@15 deploy \
             --project "$EXPECTED_FIREBASE_PROJECT_ID" \
             --only "$DEPLOY_TARGET" \
             --non-interactive

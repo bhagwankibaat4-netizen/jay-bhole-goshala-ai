@@ -280,8 +280,8 @@ fun AccountDeletionFlowDialog(
                                 Text(
                                     text = str(
                                         language,
-                                        "• आपका Firebase Authentication खाता (लॉगिन हमेशा के लिए बंद होगा)\n• /users/${session.uid} प्रोफ़ाइल व व्यक्तिगत सूचनाएं$staffExtraHi\n• डिवाइस पर सहेजी गई स्थानीय प्राथमिकताएं व रिमाइंडर",
-                                        "• Your Firebase Authentication account (permanently removed)\n• Your /users profile and personal notifications$staffExtraEn\n• Local app settings and scheduled reminders on this device"
+                                        "• आपका Firebase Authentication खाता (लॉगिन हमेशा के लिए बंद होगा)\n• आपकी व्यक्तिगत प्रोफ़ाइल व व्यक्तिगत सूचनाएं$staffExtraHi\n• डिवाइस पर सहेजी गई स्थानीय प्राथमिकताएं व रिमाइंडर",
+                                        "• Your Firebase Authentication account (permanently removed)\n• Your personal profile and personal notifications$staffExtraEn\n• Local app settings and scheduled reminders on this device"
                                     ),
                                     style = MaterialTheme.typography.bodySmall
                                 )

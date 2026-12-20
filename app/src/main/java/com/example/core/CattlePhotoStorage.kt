@@ -342,17 +342,30 @@ object CattlePhotoStorage {
         return try {
             withTimeout(15_000L) {
                 val docRef = db.collection("cattlePhotos").document(cattleId)
-                val payload = mapOf(
-                    "cattleId" to cattleId,
-                    "contentType" to "image/jpeg",
-                    "imageBase64" to base64,
-                    "publicApproved" to publicApproved,
-                    "version" to version,
-                    "uploadedBy" to uid,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.set(payload).await()
+                val existingSnap = runCatching { docRef.get().await() }.getOrNull()
+                if (existingSnap != null && existingSnap.exists()) {
+                    val updatePayload = mapOf(
+                        "cattleId" to cattleId,
+                        "contentType" to "image/jpeg",
+                        "imageBase64" to base64,
+                        "publicApproved" to publicApproved,
+                        "version" to version,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    docRef.update(updatePayload).await()
+                } else {
+                    val payload = mapOf(
+                        "cattleId" to cattleId,
+                        "contentType" to "image/jpeg",
+                        "imageBase64" to base64,
+                        "publicApproved" to publicApproved,
+                        "version" to version,
+                        "uploadedBy" to uid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    docRef.set(payload).await()
+                }
             }
             // Pre-populate memory cache so the newly uploaded photo renders immediately
             decodeBitmapBytes(compactJpeg)?.let { bmp ->

@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.R
 import com.example.core.AdMobConfig
+import com.example.core.AdMobConsentManager
 import com.example.core.AdMobInitializer
 import com.example.core.AdMobRewardedManager
 import com.example.core.AdRewardedStatus
@@ -100,9 +101,12 @@ fun AdMobBanner(
     adUnitId: String = AdMobConfig.activeBannerAdUnitId(),
     testTag: String = "admob_banner_container"
 ) {
+    val canRequestAds by AdMobConsentManager.canRequestAds.collectAsStateWithLifecycle()
+    val consentSatisfied = BuildConfig.DEBUG || !AdMobConfig.USE_LIVE_ADS || canRequestAds
     AdMobBannerHost(
         modifier = modifier,
         adUnitId = adUnitId,
+        adsEnabled = AdMobConfig.isAdsEnabledForBuild() && consentSatisfied,
         testTag = testTag
     )
 }
@@ -313,7 +317,9 @@ fun VoluntaryRewardedAdCard(
 ) {
     val context = LocalContext.current
     val rewardedState by AdMobRewardedManager.state.collectAsStateWithLifecycle()
-    val adsEnabled = AdMobConfig.isAdsEnabledForBuild()
+    val canRequestAds by AdMobConsentManager.canRequestAds.collectAsStateWithLifecycle()
+    val consentSatisfied = BuildConfig.DEBUG || !AdMobConfig.USE_LIVE_ADS || canRequestAds
+    val adsEnabled = AdMobConfig.isAdsEnabledForBuild() && consentSatisfied
     val adUnitId = AdMobConfig.activeRewardedAdUnitId()
 
     VoluntaryRewardedAdCardHost(

@@ -308,6 +308,14 @@ fun PublicGoshalaOverviewCard(
                         )
                     }
                 }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+                com.example.ui.components.SocietyAndGaushalaRegistrationCard(
+                    language = language,
+                    compact = true,
+                    testTag = "public_registration_card"
+                )
             }
         }
     }

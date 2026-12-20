@@ -429,112 +429,136 @@ function createFirestorePaymentStore(firestoreDb, FieldValue) {
       auditSummary = ''
     }) {
       const donRef = firestoreDb.collection('donations').doc(donationId);
-      const donSnap = await donRef.get();
-      if (!donSnap.exists) return null;
-      const existing = donSnap.data() || {};
-      const finalReceiptNo = existing.receiptNumber || receiptNumber || buildReceiptNumber();
-      const finalPaymentId = paymentId || existing.paymentId || existing.razorpayPaymentId || '';
-      const finalOrderId = orderId || existing.orderId || existing.razorpayOrderId || '';
-      const finalMethod = paymentMode || existing.paymentMethod || existing.paymentMode || 'RAZORPAY';
-      const now = serverNow();
-
-      const batch = firestoreDb.batch();
-      batch.update(donRef, {
-        paymentStatus: 'VERIFIED_SUCCESS',
-        transactionStatus: 'SUCCESS',
-        reconciliationStatus,
-        paymentId: finalPaymentId,
-        razorpayPaymentId: finalPaymentId,
-        orderId: finalOrderId,
-        razorpayOrderId: finalOrderId,
-        paymentMethod: finalMethod,
-        paymentProviderRef: finalPaymentId || existing.paymentProviderRef || finalOrderId || finalReceiptNo,
-        receiptNumber: finalReceiptNo,
-        verifiedAt: now,
-        verifiedBy: actorUid || 'SYSTEM_WEBHOOK',
-        updatedAt: now
-      });
-
-      const receiptPayload = {
-        receiptNumber: finalReceiptNo,
-        donationId,
-        donorUid: existing.donorUid || '',
-        donorName: existing.anonymous ? 'गुप्त दाता / Anonymous Donor' : existing.donorName || '',
-        actualDonorName: existing.donorName || '',
-        anonymous: Boolean(existing.anonymous),
-        amountInr: Number(existing.amountInr || existing.amount || 0),
-        amount: Number(existing.amountInr || existing.amount || 0),
-        purpose: existing.purpose || 'GAU_SEVA',
-        paymentMode: finalMethod,
-        paymentMethod: finalMethod,
-        paymentId: finalPaymentId,
-        razorpayPaymentId: finalPaymentId,
-        orderId: finalOrderId,
-        razorpayOrderId: finalOrderId,
-        utr: existing.utr || (finalMethod === 'UPI' ? existing.paymentProviderRef || '' : ''),
-        dateStr: existing.dateStr || todayIsoDate(),
-        issuedAt: now,
-        verifiedBy: actorUid || 'SYSTEM_WEBHOOK'
-      };
-      batch.set(firestoreDb.collection('donation_receipts').doc(donationId), receiptPayload, { merge: true });
-      batch.set(firestoreDb.collection('donationReceipts').doc(donationId), receiptPayload, { merge: true });
-
-      if (finalOrderId) {
-        batch.set(
-          firestoreDb.collection('paymentOrders').doc(finalOrderId),
-          {
-            status: 'PAID',
-            razorpayPaymentId: finalPaymentId,
-            receiptNumber: finalReceiptNo,
-            verifiedAt: now,
-            updatedAt: now
-          },
-          { merge: true }
-        );
-      }
-
       const txSnap = await firestoreDb
         .collection('payment_transactions')
         .where('entityId', '==', donationId)
         .limit(5)
         .get();
-      for (const txDoc of txSnap.docs) {
-        batch.update(txDoc.ref, {
-          status: 'SUCCESS',
+      const txRefs = txSnap.docs.map((d) => d.ref);
+
+      const applyVerify = (existing, writer) => {
+        if (String(existing.paymentStatus || '').toUpperCase() === 'VERIFIED_SUCCESS' && existing.receiptNumber) {
+          return {
+            donationId,
+            receiptNumber: existing.receiptNumber,
+            alreadyVerified: true
+          };
+        }
+        const finalReceiptNo = existing.receiptNumber || receiptNumber || buildReceiptNumber();
+        const finalPaymentId = paymentId || existing.paymentId || existing.razorpayPaymentId || '';
+        const finalOrderId = orderId || existing.orderId || existing.razorpayOrderId || '';
+        const finalMethod = paymentMode || existing.paymentMethod || existing.paymentMode || 'RAZORPAY';
+        const now = serverNow();
+
+        writer.update(donRef, {
+          paymentStatus: 'VERIFIED_SUCCESS',
+          transactionStatus: 'SUCCESS',
+          reconciliationStatus,
           paymentId: finalPaymentId,
+          razorpayPaymentId: finalPaymentId,
           orderId: finalOrderId,
+          razorpayOrderId: finalOrderId,
+          paymentMethod: finalMethod,
+          paymentProviderRef: finalPaymentId || existing.paymentProviderRef || finalOrderId || finalReceiptNo,
+          receiptNumber: finalReceiptNo,
           verifiedAt: now,
+          verifiedBy: actorUid || 'SYSTEM_WEBHOOK',
           updatedAt: now
+        });
+
+        // Canonical receipt collection is `donationReceipts`; `donation_receipts` is kept as a
+        // trusted-backend-only read mirror for backward compatibility without migrating/deleting legacy records.
+        const receiptPayload = {
+          receiptNumber: finalReceiptNo,
+          donationId,
+          donorUid: existing.donorUid || '',
+          donorName: existing.anonymous ? 'गुप्त दाता / Anonymous Donor' : existing.donorName || '',
+          actualDonorName: existing.donorName || '',
+          anonymous: Boolean(existing.anonymous),
+          amountInr: Number(existing.amountInr || existing.amount || 0),
+          amount: Number(existing.amountInr || existing.amount || 0),
+          purpose: existing.purpose || 'GAU_SEVA',
+          paymentMode: finalMethod,
+          paymentMethod: finalMethod,
+          paymentId: finalPaymentId,
+          razorpayPaymentId: finalPaymentId,
+          orderId: finalOrderId,
+          razorpayOrderId: finalOrderId,
+          utr: existing.utr || (finalMethod === 'UPI' ? existing.paymentProviderRef || '' : ''),
+          dateStr: existing.dateStr || todayIsoDate(),
+          issuedAt: now,
+          verifiedBy: actorUid || 'SYSTEM_WEBHOOK'
+        };
+        writer.set(firestoreDb.collection('donationReceipts').doc(donationId), receiptPayload, { merge: true });
+        writer.set(firestoreDb.collection('donation_receipts').doc(donationId), receiptPayload, { merge: true });
+
+        if (finalOrderId) {
+          writer.set(
+            firestoreDb.collection('paymentOrders').doc(finalOrderId),
+            {
+              status: 'PAID',
+              razorpayPaymentId: finalPaymentId,
+              receiptNumber: finalReceiptNo,
+              verifiedAt: now,
+              updatedAt: now
+            },
+            { merge: true }
+          );
+        }
+
+        for (const txRef of txRefs) {
+          writer.update(txRef, {
+            status: 'SUCCESS',
+            paymentId: finalPaymentId,
+            orderId: finalOrderId,
+            verifiedAt: now,
+            updatedAt: now
+          });
+        }
+
+        const summaryText = (auditSummary || `Verified donation ${donationId} (${finalReceiptNo})`).slice(0, 300);
+        const actorRole = actorUid === 'RAZORPAY_WEBHOOK' || actorUid === 'RAZORPAY_API_VERIFY' ? 'SYSTEM' : 'ADMIN';
+        writer.set(firestoreDb.collection('auditLogs').doc(), {
+          actorUid: actorUid || 'SYSTEM',
+          actorName: actorName || 'Payment Verifier',
+          actorRole,
+          action: 'VERIFY_PAYMENT',
+          module: 'donations',
+          entityId: donationId,
+          summary: summaryText,
+          createdAt: now
+        });
+        writer.set(firestoreDb.collection('donationAuditLogs').doc(), {
+          actorUid: actorUid || 'SYSTEM',
+          actorName: actorName || 'Payment Verifier',
+          actorRole,
+          action: 'VERIFY_PAYMENT',
+          donationId,
+          orderId: finalOrderId,
+          paymentId: finalPaymentId,
+          paymentStatus: 'VERIFIED_SUCCESS',
+          summary: summaryText,
+          createdAt: now
+        });
+        return { donationId, receiptNumber: finalReceiptNo, alreadyVerified: false };
+      };
+
+      if (typeof firestoreDb.runTransaction === 'function') {
+        return await firestoreDb.runTransaction(async (tx) => {
+          const donSnap = await tx.get(donRef);
+          if (!donSnap.exists) return null;
+          return applyVerify(donSnap.data() || {}, tx);
         });
       }
 
-      const summaryText = (auditSummary || `Verified donation ${donationId} (${finalReceiptNo})`).slice(0, 300);
-      const actorRole = actorUid === 'RAZORPAY_WEBHOOK' || actorUid === 'RAZORPAY_API_VERIFY' ? 'SYSTEM' : 'ADMIN';
-      batch.set(firestoreDb.collection('auditLogs').doc(), {
-        actorUid: actorUid || 'SYSTEM',
-        actorName: actorName || 'Payment Verifier',
-        actorRole,
-        action: 'VERIFY_PAYMENT',
-        module: 'donations',
-        entityId: donationId,
-        summary: summaryText,
-        createdAt: now
-      });
-      batch.set(firestoreDb.collection('donationAuditLogs').doc(), {
-        actorUid: actorUid || 'SYSTEM',
-        actorName: actorName || 'Payment Verifier',
-        actorRole,
-        action: 'VERIFY_PAYMENT',
-        donationId,
-        orderId: finalOrderId,
-        paymentId: finalPaymentId,
-        paymentStatus: 'VERIFIED_SUCCESS',
-        summary: summaryText,
-        createdAt: now
-      });
-
-      await batch.commit();
-      return { donationId, receiptNumber: finalReceiptNo };
+      const donSnap = await donRef.get();
+      if (!donSnap.exists) return null;
+      const batch = firestoreDb.batch();
+      const outcome = applyVerify(donSnap.data() || {}, batch);
+      if (!outcome.alreadyVerified) {
+        await batch.commit();
+      }
+      return outcome;
     },
     async markDonationFailed({
       donationId,
@@ -688,6 +712,45 @@ function createFirestorePaymentStore(firestoreDb, FieldValue) {
       await batch.commit();
       return { donationId, status: 'CANCELLED' };
     },
+    async tryAcquireRefundLock({ donationId, actorUid = 'SYSTEM' }) {
+      const donRef = firestoreDb.collection('donations').doc(donationId);
+      const runLock = async (existing, writer) => {
+        const curPayStatus = String(existing.paymentStatus || '').toUpperCase();
+        const curRefundStatus = String(existing.refundStatus || '').toUpperCase();
+        if (curPayStatus === 'REFUNDED') {
+          return { acquired: false, reason: 'ALREADY_REFUNDED' };
+        }
+        if (curRefundStatus === 'PROCESSING') {
+          return { acquired: false, reason: 'REFUND_IN_PROGRESS' };
+        }
+        writer.update(donRef, {
+          refundStatus: 'PROCESSING',
+          refundLockedBy: actorUid,
+          updatedAt: serverNow()
+        });
+        return { acquired: true };
+      };
+      if (typeof firestoreDb.runTransaction === 'function') {
+        return await firestoreDb.runTransaction(async (tx) => {
+          const snap = await tx.get(donRef);
+          if (!snap.exists) return { acquired: false, reason: 'NOT_FOUND' };
+          return runLock(snap.data() || {}, tx);
+        });
+      }
+      const snap = await donRef.get();
+      if (!snap.exists) return { acquired: false, reason: 'NOT_FOUND' };
+      const batch = firestoreDb.batch();
+      const res = await runLock(snap.data() || {}, batch);
+      if (res.acquired) await batch.commit();
+      return res;
+    },
+    async releaseRefundLock({ donationId }) {
+      const donRef = firestoreDb.collection('donations').doc(donationId);
+      await donRef.update({
+        refundStatus: 'FAILED',
+        updatedAt: serverNow()
+      });
+    },
     async markDonationRefunded({
       donationId,
       refundRef = '',
@@ -696,71 +759,89 @@ function createFirestorePaymentStore(firestoreDb, FieldValue) {
       actorName = 'Admin'
     }) {
       const donRef = firestoreDb.collection('donations').doc(donationId);
-      const donSnap = await donRef.get();
-      if (!donSnap.exists) return null;
-      const existing = donSnap.data() || {};
-      const now = serverNow();
-      const safeRefundRef = String(refundRef || '').slice(0, 120);
-      const safeReason = String(refundReason || 'Admin initiated refund').slice(0, 300);
-
-      const batch = firestoreDb.batch();
-      batch.update(donRef, {
-        paymentStatus: 'REFUNDED',
-        transactionStatus: 'REFUNDED',
-        refundStatus: 'PROCESSED',
-        reconciliationStatus: 'REFUNDED',
-        refundRef: safeRefundRef,
-        refundReason: safeReason,
-        updatedAt: now
-      });
-
-      if (existing.orderId) {
-        batch.set(
-          firestoreDb.collection('paymentOrders').doc(existing.orderId),
-          { status: 'REFUNDED', refundRef: safeRefundRef, updatedAt: now },
-          { merge: true }
-        );
-      }
-
       const txSnap = await firestoreDb
         .collection('payment_transactions')
         .where('entityId', '==', donationId)
         .limit(5)
         .get();
-      for (const txDoc of txSnap.docs) {
-        batch.update(txDoc.ref, {
-          status: 'REFUNDED',
+      const txRefs = txSnap.docs.map((d) => d.ref);
+
+      const applyRefund = (existing, writer) => {
+        if (String(existing.paymentStatus || '').toUpperCase() === 'REFUNDED') {
+          return { donationId, status: 'REFUNDED', alreadyRefunded: true };
+        }
+        const now = serverNow();
+        const safeRefundRef = String(refundRef || '').slice(0, 120);
+        const safeReason = String(refundReason || 'Admin initiated refund').slice(0, 300);
+
+        writer.update(donRef, {
+          paymentStatus: 'REFUNDED',
+          transactionStatus: 'REFUNDED',
+          refundStatus: 'PROCESSED',
+          reconciliationStatus: 'REFUNDED',
           refundRef: safeRefundRef,
+          refundReason: safeReason,
           updatedAt: now
+        });
+
+        if (existing.orderId) {
+          writer.set(
+            firestoreDb.collection('paymentOrders').doc(existing.orderId),
+            { status: 'REFUNDED', refundRef: safeRefundRef, updatedAt: now },
+            { merge: true }
+          );
+        }
+
+        for (const txRef of txRefs) {
+          writer.update(txRef, {
+            status: 'REFUNDED',
+            refundRef: safeRefundRef,
+            updatedAt: now
+          });
+        }
+
+        const summaryText = `Refunded donation ${donationId} (Ref: ${refundRef || 'MANUAL'}) — ${String(refundReason).slice(0, 140)}`;
+        const actorRole = actorUid === 'RAZORPAY_WEBHOOK' ? 'SYSTEM' : 'ADMIN';
+        writer.set(firestoreDb.collection('auditLogs').doc(), {
+          actorUid,
+          actorName,
+          actorRole,
+          action: 'REFUND',
+          module: 'donations',
+          entityId: donationId,
+          summary: summaryText,
+          createdAt: now
+        });
+        writer.set(firestoreDb.collection('donationAuditLogs').doc(), {
+          actorUid,
+          actorName,
+          actorRole,
+          action: 'REFUND',
+          donationId,
+          orderId: existing.orderId || '',
+          paymentStatus: 'REFUNDED',
+          summary: summaryText,
+          createdAt: now
+        });
+        return { donationId, status: 'REFUNDED', alreadyRefunded: false };
+      };
+
+      if (typeof firestoreDb.runTransaction === 'function') {
+        return await firestoreDb.runTransaction(async (tx) => {
+          const donSnap = await tx.get(donRef);
+          if (!donSnap.exists) return null;
+          return applyRefund(donSnap.data() || {}, tx);
         });
       }
 
-      const summaryText = `Refunded donation ${donationId} (Ref: ${refundRef || 'MANUAL'}) — ${String(refundReason).slice(0, 140)}`;
-      const actorRole = actorUid === 'RAZORPAY_WEBHOOK' ? 'SYSTEM' : 'ADMIN';
-      batch.set(firestoreDb.collection('auditLogs').doc(), {
-        actorUid,
-        actorName,
-        actorRole,
-        action: 'REFUND',
-        module: 'donations',
-        entityId: donationId,
-        summary: summaryText,
-        createdAt: now
-      });
-      batch.set(firestoreDb.collection('donationAuditLogs').doc(), {
-        actorUid,
-        actorName,
-        actorRole,
-        action: 'REFUND',
-        donationId,
-        orderId: existing.orderId || '',
-        paymentStatus: 'REFUNDED',
-        summary: summaryText,
-        createdAt: now
-      });
-
-      await batch.commit();
-      return { donationId, status: 'REFUNDED' };
+      const donSnap = await donRef.get();
+      if (!donSnap.exists) return null;
+      const batch = firestoreDb.batch();
+      const outcome = applyRefund(donSnap.data() || {}, batch);
+      if (!outcome.alreadyRefunded) {
+        await batch.commit();
+      }
+      return outcome;
     }
   };
 }
@@ -824,6 +905,13 @@ function createDonationOrderHandler(deps = {}) {
     // Duplicate payment / idempotency guard
     const existing = await store.findDonationByIdempotencyKey(d.idempotencyKey);
     if (existing) {
+      if (existing.donorUid && existing.donorUid !== authCheck.uid) {
+        return sendJson(res, 409, {
+          ok: false,
+          error: 'IDEMPOTENCY_KEY_CONFLICT',
+          messageHi: 'यह अनुरोध कुंजी (idempotency key) पहले से किसी अन्य खाते से उपयोग की जा चुकी है।'
+        });
+      }
       if (existing.paymentStatus === 'VERIFIED_SUCCESS') {
         return sendJson(res, 409, {
           ok: false,
@@ -1206,7 +1294,13 @@ function verifyDonationPaymentHandler(deps = {}) {
         expectedAmountPaise: Math.round(Number(existingDonation.amountInr || 0) * 100)
       });
       if (apiCheck.checked && !apiCheck.verified) {
-        if (apiCheck.status === 'FAILED' || apiCheck.status === 'AMOUNT_MISMATCH' || apiCheck.status === 'ORDER_MISMATCH' || apiCheck.status === 'NOT_FOUND_OR_INVALID') {
+        if (
+          apiCheck.status === 'FAILED' ||
+          apiCheck.status === 'AMOUNT_MISMATCH' ||
+          apiCheck.status === 'CURRENCY_MISMATCH' ||
+          apiCheck.status === 'ORDER_MISMATCH' ||
+          apiCheck.status === 'NOT_FOUND_OR_INVALID'
+        ) {
           await store.markDonationFailed({
             donationId,
             orderId,
@@ -1284,10 +1378,16 @@ function createRazorpayWebhookHandler(deps = {}) {
       return res.status(400).json({ ok: false, error: 'invalid_webhook_signature' });
     }
 
-    const event =
-      req.body && typeof req.body === 'object'
-        ? req.body
-        : JSON.parse(Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : String(rawBody || '{}'));
+    let event;
+    try {
+      event =
+        req.body && typeof req.body === 'object'
+          ? req.body
+          : JSON.parse(Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : String(rawBody || '{}'));
+    } catch {
+      logger.warn('[razorpayWebhook] Malformed JSON payload');
+      return res.status(400).json({ ok: false, error: 'invalid_webhook_payload' });
+    }
 
     const eventType = String(event.event || '').trim();
     const paymentEntity = event?.payload?.payment?.entity || {};
@@ -1428,6 +1528,13 @@ function createSubmitUpiOrManualDonationHandler(deps = {}) {
 
     const existing = await store.findDonationByIdempotencyKey(d.idempotencyKey);
     if (existing) {
+      if (existing.donorUid && existing.donorUid !== authCheck.uid) {
+        return sendJson(res, 409, {
+          ok: false,
+          error: 'IDEMPOTENCY_KEY_CONFLICT',
+          messageHi: 'यह अनुरोध कुंजी (idempotency key) पहले से किसी अन्य खाते से उपयोग की जा चुकी है।'
+        });
+      }
       return sendJson(res, 200, {
         ok: true,
         idempotent: true,
@@ -1634,6 +1741,34 @@ function createReconcileOrRefundDonationHandler(deps = {}) {
     }
 
     // action === 'REFUND'
+    if (String(existing.paymentStatus || '').toUpperCase() === 'REFUNDED') {
+      return sendJson(res, 409, {
+        ok: false,
+        error: 'ALREADY_REFUNDED',
+        donationId,
+        paymentStatus: 'REFUNDED',
+        messageHi: 'इस दान का रिफंड पहले ही दर्ज किया जा चुका है।'
+      });
+    }
+
+    let lockAcquired = false;
+    if (typeof store.tryAcquireRefundLock === 'function') {
+      const lockRes = await store.tryAcquireRefundLock({ donationId, actorUid: adminCheck.uid });
+      if (!lockRes.acquired) {
+        const isAlreadyRefunded = lockRes.reason === 'ALREADY_REFUNDED';
+        return sendJson(res, 409, {
+          ok: false,
+          error: isAlreadyRefunded ? 'ALREADY_REFUNDED' : 'REFUND_IN_PROGRESS',
+          donationId,
+          paymentStatus: isAlreadyRefunded ? 'REFUNDED' : existing.paymentStatus,
+          messageHi: isAlreadyRefunded
+            ? 'इस दान का रिफंड पहले ही दर्ज किया जा चुका है।'
+            : 'इस दान के लिए एक अन्य रिफंड अनुरोध अभी प्रक्रिया में है।'
+        });
+      }
+      lockAcquired = true;
+    }
+
     let refundRef = externalRef;
     if (existing.paymentMode === 'RAZORPAY' && existing.paymentId && !refundRef) {
       const { keyId, keySecret } = getRazorpayCredentials();
@@ -1641,20 +1776,31 @@ function createReconcileOrRefundDonationHandler(deps = {}) {
       const cleanKeySecret = String(keySecret || '').trim();
       if (cleanKeyId && cleanKeySecret && typeof fetchImpl === 'function') {
         const authHeader = 'Basic ' + Buffer.from(`${cleanKeyId}:${cleanKeySecret}`).toString('base64');
-        const rzResp = await fetchImpl(
-          `https://api.razorpay.com/v1/payments/${encodeURIComponent(existing.paymentId)}/refund`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: authHeader
-            },
-            body: JSON.stringify({
-              notes: { donationId, reason: reason || 'Admin refund' }
-            })
+        let rzResp;
+        try {
+          rzResp = await fetchImpl(
+            `https://api.razorpay.com/v1/payments/${encodeURIComponent(existing.paymentId)}/refund`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: authHeader
+              },
+              body: JSON.stringify({
+                notes: { donationId, reason: reason || 'Admin refund' }
+              })
+            }
+          );
+        } catch (err) {
+          if (lockAcquired && typeof store.releaseRefundLock === 'function') {
+            await store.releaseRefundLock({ donationId }).catch(() => {});
           }
-        );
+          throw err;
+        }
         if (!rzResp.ok) {
+          if (lockAcquired && typeof store.releaseRefundLock === 'function') {
+            await store.releaseRefundLock({ donationId }).catch(() => {});
+          }
           return sendJson(res, 502, {
             ok: false,
             error: 'RAZORPAY_REFUND_FAILED',

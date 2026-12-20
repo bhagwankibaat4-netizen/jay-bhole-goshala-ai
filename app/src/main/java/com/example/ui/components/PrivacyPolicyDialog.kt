@@ -32,16 +32,30 @@ data class PrivacyPolicySection(
 
 object PrivacyPolicyInfo {
     const val WEB_URL = "https://gen-lang-client-0821187064.web.app/privacy-policy"
+    const val TERMS_OF_SERVICE_URL = "https://gen-lang-client-0821187064.web.app/terms-of-service"
+    const val ACCOUNT_DELETION_URL = "https://gen-lang-client-0821187064.web.app/delete-account"
     const val COMMITTEE_NAME_HI = GosalaBrand.NAME_HI
     const val COMMITTEE_NAME_EN = GosalaBrand.NAME_EN
-    const val REGISTRATION_NUMBER = "2404"
-    const val REGISTRATION_DATE = "21/04/2022"
+    const val SOCIETY_NAME_EN = GosalaBrand.SOCIETY_NAME_EN
+    const val SOCIETY_REG_NUMBER = GosalaBrand.SOCIETY_REG_NUMBER
+    const val SOCIETY_REG_DATE_HI = GosalaBrand.SOCIETY_REG_DATE_HI
+    const val SOCIETY_REG_DATE_EN = GosalaBrand.SOCIETY_REG_DATE_EN
+    const val SOCIETY_ACT_HI = GosalaBrand.SOCIETY_ACT_HI
+    const val SOCIETY_ACT_EN = GosalaBrand.SOCIETY_ACT_EN
+    const val SOCIETY_AUTHORITY_HI = GosalaBrand.SOCIETY_AUTHORITY_HI
+    const val SOCIETY_AUTHORITY_EN = GosalaBrand.SOCIETY_AUTHORITY_EN
+    const val SOCIETY_OFFICE_ADDRESS_HI = GosalaBrand.SOCIETY_OFFICE_ADDRESS_HI
+    const val SOCIETY_OFFICE_ADDRESS_EN = GosalaBrand.SOCIETY_OFFICE_ADDRESS_EN
+    // Existing Gaushala Registration (kept separate from Society Registration)
+    const val REGISTRATION_NUMBER = GosalaBrand.GAUSHALA_REG_NUMBER
+    const val REGISTRATION_DATE = GosalaBrand.GAUSHALA_REG_DATE
+    const val GAUSHALA_PIN_CODE = GosalaBrand.GAUSHALA_PIN_CODE
     const val CONTACT_EMAIL = "jaybholegoshalasamiti0@gmail.com"
     const val CONTACT_PHONE = "8818846152"
     const val CONTACT_MAILTO_URI = "mailto:$CONTACT_EMAIL"
     const val CONTACT_TEL_URI = "tel:$CONTACT_PHONE"
-    const val CONTACT_ADDRESS_HI = "ग्राम मेहदोरा, तहसील पोरसा, जिला मुरैना, मध्य प्रदेश, भारत।"
-    const val CONTACT_ADDRESS_EN = "Village Mehdora, Tehsil Porsa, District Morena, Madhya Pradesh, India."
+    const val CONTACT_ADDRESS_HI = GosalaBrand.ADDRESS_HI
+    const val CONTACT_ADDRESS_EN = GosalaBrand.ADDRESS_EN
 
     fun sectionsFor(language: AppLanguage): List<PrivacyPolicySection> {
         return if (language == AppLanguage.HINDI) hindiSections else englishSections
@@ -50,7 +64,7 @@ object PrivacyPolicyInfo {
     private val hindiSections = listOf(
         PrivacyPolicySection(
             heading = "1. परिचय और संस्था का विवरण",
-            body = "यह गोपनीयता नीति $COMMITTEE_NAME_HI ($COMMITTEE_NAME_EN) — पंजीयन क्रमांक: $REGISTRATION_NUMBER, पंजीयन दिनांक: $REGISTRATION_DATE — के Android ऐप और आधिकारिक वेब पोर्टल (https://gen-lang-client-0821187064.web.app) पर लागू होती है। यह ऐप गौशाला प्रबंधन, डिजिटल गौवंश पहचान (QR कोड), पशु चिकित्सा सहायता व ऑनलाइन दान अभिलेखों के लिए उपयोग किया जाता है।"
+            body = "यह गोपनीयता नीति $COMMITTEE_NAME_HI ($SOCIETY_NAME_EN / $COMMITTEE_NAME_EN) — सोसायटी पंजीयन क्रमांक: $SOCIETY_REG_NUMBER ($SOCIETY_REG_DATE_HI, $SOCIETY_ACT_HI) तथा पृथक पूर्व गौशाला पंजीयन क्रमांक: $REGISTRATION_NUMBER (दिनांक: $REGISTRATION_DATE, पिन कोड: $GAUSHALA_PIN_CODE) — के Android ऐप और आधिकारिक वेब पोर्टल (https://gen-lang-client-0821187064.web.app) पर लागू होती है। यह ऐप गौशाला प्रबंधन, डिजिटल गौवंश पहचान (QR कोड), पशु चिकित्सा सहायता व ऑनलाइन दान अभिलेखों के लिए उपयोग किया जाता है।"
         ),
         PrivacyPolicySection(
             heading = "2. Firebase Authentication और Google Sign-In",
@@ -94,14 +108,14 @@ object PrivacyPolicyInfo {
         ),
         PrivacyPolicySection(
             heading = "12. आधिकारिक संपर्क और पंजीयन विवरण",
-            body = "संस्था का नाम: $COMMITTEE_NAME_EN ($COMMITTEE_NAME_HI)\nपंजीयन क्रमांक: $REGISTRATION_NUMBER\nपंजीयन दिनांक: $REGISTRATION_DATE\nआधिकारिक ईमेल: $CONTACT_EMAIL\nआधिकारिक मोबाइल: $CONTACT_PHONE\nपता: $CONTACT_ADDRESS_HI\nवेब गोपनीयता नीति: $WEB_URL"
+            body = "संस्था का नाम: $SOCIETY_NAME_EN / $COMMITTEE_NAME_EN ($COMMITTEE_NAME_HI)\n• आधिकारिक सोसायटी पंजीयन क्रमांक: $SOCIETY_REG_NUMBER\n• सोसायटी पंजीयन दिनांक: $SOCIETY_REG_DATE_HI\n• पंजीयन अधिनियम: $SOCIETY_ACT_HI\n• पंजीयन प्राधिकारी: $SOCIETY_AUTHORITY_HI\n• पंजीकृत कार्यालय पता (आधिकारिक सोसायटी प्रमाण-पत्र अनुसार): $SOCIETY_OFFICE_ADDRESS_HI\n• पूर्व गौशाला पंजीयन क्रमांक (पृथक): $REGISTRATION_NUMBER\n• पूर्व गौशाला पंजीयन दिनांक: $REGISTRATION_DATE\n• पिन कोड: $GAUSHALA_PIN_CODE\nआधिकारिक ईमेल: $CONTACT_EMAIL\nआधिकारिक मोबाइल: $CONTACT_PHONE\nवास्तविक गौशाला संचालन एवं संपर्क पता: $CONTACT_ADDRESS_HI\nवेब गोपनीयता नीति: $WEB_URL"
         )
     )
 
     private val englishSections = listOf(
         PrivacyPolicySection(
             heading = "1. Overview & Organization",
-            body = "This Privacy Policy applies to the $COMMITTEE_NAME_EN ($COMMITTEE_NAME_HI) — Registration No.: $REGISTRATION_NUMBER, Registration Date: $REGISTRATION_DATE — Android application and official web portal (https://gen-lang-client-0821187064.web.app) used for goshala management, digital cattle QR profiles, veterinary AI assistance, and donation records."
+            body = "This Privacy Policy applies to the $SOCIETY_NAME_EN / $COMMITTEE_NAME_EN ($COMMITTEE_NAME_HI) — Society Registration No.: $SOCIETY_REG_NUMBER ($SOCIETY_REG_DATE_EN, $SOCIETY_ACT_EN) and separate existing Gaushala Registration No.: $REGISTRATION_NUMBER (Date: $REGISTRATION_DATE, PIN: $GAUSHALA_PIN_CODE) — Android application and official web portal (https://gen-lang-client-0821187064.web.app) used for goshala management, digital cattle QR profiles, veterinary AI assistance, and donation records."
         ),
         PrivacyPolicySection(
             heading = "2. Firebase Authentication & Google Sign-In",
@@ -145,7 +159,7 @@ object PrivacyPolicyInfo {
         ),
         PrivacyPolicySection(
             heading = "12. Official Contact & Registration Details",
-            body = "Organization: $COMMITTEE_NAME_EN ($COMMITTEE_NAME_HI)\nRegistration Number: $REGISTRATION_NUMBER\nRegistration Date: $REGISTRATION_DATE\nOfficial Email: $CONTACT_EMAIL\nOfficial Mobile: $CONTACT_PHONE\nAddress: $CONTACT_ADDRESS_EN\nWeb Policy URL: $WEB_URL"
+            body = "Organization: $SOCIETY_NAME_EN / $COMMITTEE_NAME_EN ($COMMITTEE_NAME_HI)\n• Official Society Registration No.: $SOCIETY_REG_NUMBER\n• Society Registration Date: $SOCIETY_REG_DATE_EN\n• Registered Under: $SOCIETY_ACT_EN\n• Registration Authority: $SOCIETY_AUTHORITY_EN\n• Registered Office Address (as per Society Registration Certificate): $SOCIETY_OFFICE_ADDRESS_EN\n• Existing Gaushala Registration No. (Separate): $REGISTRATION_NUMBER\n• Existing Gaushala Registration Date: $REGISTRATION_DATE\n• PIN Code: $GAUSHALA_PIN_CODE\nOfficial Email: $CONTACT_EMAIL\nOfficial Mobile: $CONTACT_PHONE\nOperational Gaushala & Contact Address: $CONTACT_ADDRESS_EN\nWeb Policy URL: $WEB_URL"
         )
     )
 }
@@ -311,6 +325,40 @@ fun PrivacyPolicyDialog(
                 }
 
                 HorizontalDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextButton(
+                        onClick = { runCatching { uriHandler.openUri(PrivacyPolicyInfo.TERMS_OF_SERVICE_URL) } },
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("privacy_terms_link")
+                    ) {
+                        Text(
+                            text = str(policyLang, "सेवा की शर्तें", "Terms of Service"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ForestGreen,
+                            textDecoration = TextDecoration.Underline
+                        )
+                    }
+                    TextButton(
+                        onClick = { runCatching { uriHandler.openUri(PrivacyPolicyInfo.ACCOUNT_DELETION_URL) } },
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("privacy_delete_account_link")
+                    ) {
+                        Text(
+                            text = str(policyLang, "खाता हटाएँ", "Account Deletion"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ForestGreen,
+                            textDecoration = TextDecoration.Underline
+                        )
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

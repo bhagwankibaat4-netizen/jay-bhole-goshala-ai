@@ -124,6 +124,12 @@ jobs:
 
           echo "Verified app/google-services.json structure."
 
+      - name: Run Debug Unit Tests
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew :app:testDebugUnitTest --no-daemon
+
       - name: Build Signed Release AAB and APK
         env:
           KEYSTORE_PATH: ${{ env.KEYSTORE_PATH }}
@@ -156,7 +162,12 @@ jobs:
           AAB_VERIFY_LOG="$RUNNER_TEMP/aab-verify.log"
 
           if jarsigner -verify -verbose "$AAB_FILE" > "$AAB_VERIFY_LOG" 2>&1; then
-            echo "AAB verification command passed."
+            if ! grep -q "jar verified." "$AAB_VERIFY_LOG"; then
+              cat "$AAB_VERIFY_LOG"
+              echo "::error::jarsigner output did not contain 'jar verified.'."
+              exit 1
+            fi
+            echo "AAB verification passed ('jar verified.')."
             tail -n 20 "$AAB_VERIFY_LOG"
           else
             cat "$AAB_VERIFY_LOG"
@@ -171,6 +182,45 @@ jobs:
             exit 1
           fi
           "$APKSIGNER_BIN" verify --verbose --print-certs "$APK_FILE"
+
+          echo "=== Verifying 16 KB ELF Page-Size Alignment (Release APK & AAB) ==="
+          python3 - "$APK_FILE" "$AAB_FILE" <<'PY'
+          import struct, sys, zipfile
+
+          def check_archive(path):
+              checked = 0
+              with open(path, 'rb') as fp, zipfile.ZipFile(path, 'r') as zf:
+                  for info in zf.infolist():
+                      if not info.filename.endswith('.so'):
+                          continue
+                      if not any(abi in info.filename for abi in ('arm64-v8a/', 'x86_64/')):
+                          continue
+                      data = zf.read(info.filename)
+                      if data[:4] != b'\x7fELF' or data[4] != 2:
+                          continue
+                      e_phoff = struct.unpack_from('<Q', data, 32)[0]
+                      e_phentsize, e_phnum = struct.unpack_from('<HH', data, 54)
+                      for i in range(e_phnum):
+                          off = e_phoff + i * e_phentsize
+                          p_type = struct.unpack_from('<I', data, off)[0]
+                          if p_type == 1:  # PT_LOAD
+                              p_align = struct.unpack_from('<Q', data, off + 48)[0]
+                              if p_align < 0x4000:
+                                  raise SystemExit(f"FAIL {path}:{info.filename} PT_LOAD p_align=0x{p_align:x} < 0x4000")
+                      if path.endswith('.apk'):
+                          if info.compress_type != 0:
+                              raise SystemExit(f"FAIL {path}:{info.filename} is compressed (type={info.compress_type})")
+                          fp.seek(info.header_offset + 26)
+                          lfh_name_len, lfh_extra_len = struct.unpack('<HH', fp.read(4))
+                          data_offset = info.header_offset + 30 + lfh_name_len + lfh_extra_len
+                          if data_offset % 16384 != 0:
+                              raise SystemExit(f"FAIL {path}:{info.filename} zip data_offset={data_offset} not 16 KB aligned")
+                      checked += 1
+              print(f"PASS {path}: verified {checked} 64-bit .so libraries for 16 KB alignment")
+
+          for archive in sys.argv[1:]:
+              check_archive(archive)
+          PY
 
           echo "=== Verified Release Output Files ==="
           ls -lh "$AAB_FILE" "$APK_FILE"

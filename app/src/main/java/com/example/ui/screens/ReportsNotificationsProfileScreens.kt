@@ -50,6 +50,7 @@ import com.example.ui.components.ProfileAccountDeletionCard
 import com.example.ui.components.RoleBadgeChip
 import com.example.ui.components.SamitiRulesContent
 import com.example.ui.components.SamitiRulesDialog
+import com.example.ui.components.SocietyAndGaushalaRegistrationCard
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.DataUiState
 
@@ -211,7 +212,7 @@ fun ReportsScreen(
                             context = context,
                             filePrefix = selectedReport.name.lowercase(),
                             title = title,
-                            subtitle = GosalaBrand.SHORT_ADDRESS_HI,
+                            subtitle = str(language, GosalaBrand.ADDRESS_HI, GosalaBrand.ADDRESS_EN),
                             headers = headers,
                             rows = rows
                         ).fold(
@@ -399,6 +400,7 @@ fun ProfileSettingsScreen(
 
     if (showSamitiRules) {
         SamitiRulesDialog(
+            language = language,
             onDismiss = { showSamitiRules = false }
         )
     }
@@ -577,37 +579,47 @@ fun ProfileSettingsScreen(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    GosalaOfficialLogo(
-                        size = 64.dp,
-                        innerPadding = 3.dp,
-                        borderWidth = 2.dp,
-                        testTag = "about_official_logo"
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = str(language, GosalaBrand.NAME_HI, GosalaBrand.NAME_EN),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GosalaOfficialLogo(
+                            size = 64.dp,
+                            innerPadding = 3.dp,
+                            borderWidth = 2.dp,
+                            testTag = "about_official_logo"
                         )
-                        Text(
-                            text = str(language, GosalaBrand.SUPPORTING_SLOGAN_HI, GosalaBrand.SUPPORTING_SLOGAN_EN),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Saffron,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = str(language, GosalaBrand.ADDRESS_HI, GosalaBrand.ADDRESS_EN),
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = str(language, GosalaBrand.NAME_HI, GosalaBrand.SOCIETY_NAME_EN),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = str(language, GosalaBrand.SUPPORTING_SLOGAN_HI, GosalaBrand.SUPPORTING_SLOGAN_EN),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Saffron,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = str(language, GosalaBrand.ADDRESS_HI, GosalaBrand.ADDRESS_EN),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
+                    SocietyAndGaushalaRegistrationCard(
+                        language = language,
+                        compact = false,
+                        testTag = "profile_registration_card"
+                    )
                 }
             }
         }
