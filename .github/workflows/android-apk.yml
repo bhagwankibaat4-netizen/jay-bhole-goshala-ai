@@ -14,11 +14,11 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Setup Java 21 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
@@ -104,6 +104,17 @@ jobs:
 
       - name: Run Debug Unit Tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Upload Debug Unit Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Jay-Bhole-Goshala-Debug-Unit-Test-Reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Build APK
         run: ./gradlew :app:assembleDebug --no-daemon
