@@ -1,5 +1,6 @@
 package com.example.ui.navigation
 
+import android.util.Log
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -62,6 +63,9 @@ class AuthNavigationController(
     fun syncWithAuthState(authState: AuthNavigationState) {
         val targetRoute = resolveTargetRoute(authState)
         if (currentRoute == targetRoute) return
+        runCatching {
+            Log.d("AuthNav", "Stage=DASHBOARD_NAVIGATION transitioning $currentRoute -> $targetRoute")
+        }
         navigateReplacingStack(targetRoute)
     }
 

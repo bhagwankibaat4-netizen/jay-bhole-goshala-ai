@@ -182,7 +182,7 @@ class MainActivity : ComponentActivity() {
                         val authRepo = activeBootstrap?.authRepo
                         android.util.Log.d(
                             "MainActivity",
-                            "Session sync triggered: bootstrapReady=${authRepo != null}, uid=${user?.uid}, portal=$activeSignInPortal"
+                            "Stage=SESSION_RESOLUTION synced: bootstrapReady=${authRepo != null}, uidPresent=${user != null}, portal=$activeSignInPortal"
                         )
                         if (authRepo == null || user == null) {
                             sessionState = null
@@ -198,7 +198,7 @@ class MainActivity : ComponentActivity() {
                                     is SessionResolution.Authorized -> {
                                         android.util.Log.i(
                                             "MainActivity",
-                                            "Session resolved role=${resolution.session.role}, uid=${resolution.session.uid}"
+                                            "Stage=DASHBOARD_NAVIGATION authorized role=${resolution.session.role}, uid=${resolution.session.uid}"
                                         )
                                         sessionState = resolution.session
                                         activeSignInPortal = null
@@ -209,7 +209,7 @@ class MainActivity : ComponentActivity() {
                                     is SessionResolution.UnauthorizedPortal -> {
                                         android.util.Log.w(
                                             "MainActivity",
-                                            "Portal rejected for uid=${resolution.uid}, email=${resolution.email}"
+                                            "Stage=DASHBOARD_NAVIGATION portal rejected uid=${resolution.uid}, intendedPortal=$activeSignInPortal"
                                         )
                                         portalRejectionMsg = str(
                                             language,
@@ -228,7 +228,7 @@ class MainActivity : ComponentActivity() {
                             onFailure = { err ->
                                 android.util.Log.e(
                                     "MainActivity",
-                                    "Session resolution failed: ${err.message}",
+                                    "Stage=SESSION_RESOLUTION failed: ${err.javaClass.simpleName}: ${err.message}",
                                     err
                                 )
                                 sessionState = null

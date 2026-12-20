@@ -1705,4 +1705,187 @@ test('Phase 1 Secure Account Deletion Portal: routes, rewrites, classification, 
   assert.equal(elements.get('delOutcomeTitle').textContent, 'खाता सफलतापूर्वक हटा दिया गया');
 });
 
+test('Bilingual Terms of Service Page & Footer Links: routes, firebase.json rewrites, honest disclosures & DOM switch', async () => {
+  // 1. Routing resolves /terms-of-service and /terms cleanly without disturbing existing routes
+  assert.deepEqual(app.resolveRoute('/terms-of-service', ''), { view: 'terms', animalCode: null, cattleId: null });
+  assert.deepEqual(app.resolveRoute('/terms-of-service/', ''), { view: 'terms', animalCode: null, cattleId: null });
+  assert.deepEqual(app.resolveRoute('/terms', ''), { view: 'terms', animalCode: null, cattleId: null });
+  assert.equal(app.TERMS_OF_SERVICE_PATH, '/terms-of-service');
+  assert.deepEqual(app.resolveRoute('/', ''), { view: 'home', animalCode: null, cattleId: null });
+  assert.deepEqual(app.resolveRoute('/privacy-policy', ''), { view: 'privacy', animalCode: null, cattleId: null });
+  assert.deepEqual(app.resolveRoute('/delete-account', ''), { view: 'delete_account', animalCode: null, cattleId: null });
+  assert.deepEqual(app.resolveRoute('/donate', ''), { view: 'donate', animalCode: null, cattleId: null });
+  assert.deepEqual(app.resolveRoute('/cattle/JBGS-G-357', ''), { view: 'cattle', animalCode: 'JBGS-G-357', cattleId: 'JBGS-G-357' });
+
+  // 2. firebase.json rewrites map /terms-of-service, /terms-of-service/**, and /terms before wildcard **
+  const fbJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'firebase.json'), 'utf8'));
+  const rewrites = fbJson.hosting.rewrites;
+  const termsIdx = rewrites.findIndex((r) => r.source === '/terms-of-service' && r.destination === '/index.html');
+  const termsWildIdx = rewrites.findIndex((r) => r.source === '/terms-of-service/**' && r.destination === '/index.html');
+  const termsShortIdx = rewrites.findIndex((r) => r.source === '/terms' && r.destination === '/index.html');
+  const wildIdx = rewrites.findIndex((r) => r.source === '**' && r.destination === '/index.html');
+  assert.ok(termsIdx >= 0, 'Expected /terms-of-service rewrite in firebase.json');
+  assert.ok(termsWildIdx >= 0, 'Expected /terms-of-service/** rewrite in firebase.json');
+  assert.ok(termsShortIdx >= 0, 'Expected /terms rewrite in firebase.json');
+  assert.ok(termsIdx < wildIdx, '/terms-of-service rewrite must appear before ** catch-all');
+  assert.ok(termsShortIdx < wildIdx, '/terms rewrite must appear before ** catch-all');
+
+  // 3. hosting/index.html contains Hindi & English Terms blocks, footer links, verified contact details, and zero placeholders
+  const html = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
+  for (const id of [
+    'navTermsBtn',
+    'homeHomeLink',
+    'homeTermsLink',
+    'siteFooter',
+    'footerHomeLink',
+    'footerPrivacyLink',
+    'footerTermsLink',
+    'footerDeleteAccountLink',
+    'privacyTermsLinkHi',
+    'privacyTermsLinkEn',
+    'termsSection',
+    'termsLangHiBtn',
+    'termsLangEnBtn',
+    'termsContentHi',
+    'termsContentEn',
+    'termsPrivacyLinkHi',
+    'termsPrivacyLinkEn',
+    'termsEmailLinkHi',
+    'termsPhoneLinkHi',
+    'termsEmailLinkEn',
+    'termsPhoneLinkEn'
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `Expected hosting/index.html to include id="${id}"`);
+  }
+
+  const termsSectionMatch = html.match(/<section id="termsSection"[\s\S]*?<\/section>/);
+  assert.ok(termsSectionMatch, 'Expected #termsSection block in index.html');
+  const termsHtml = termsSectionMatch[0];
+
+  for (const token of [
+    'जय भोले गौशाला समिति',
+    'Jay Bhole Gosala Samiti',
+    '2404',
+    '21/04/2022',
+    'jaybholegoshalasamiti0@gmail.com',
+    'mailto:jaybholegoshalasamiti0@gmail.com',
+    '8818846152',
+    'tel:8818846152',
+    'UPI / RAZORPAY / CASH',
+    'VERIFIED_SUCCESS',
+    'गौदत्तक',
+    'Cow Sponsorship',
+    'AI',
+    'Veterinarian',
+    'पशु चिकित्सक',
+    '/privacy-policy',
+    '/delete-account'
+  ]) {
+    assert.ok(termsHtml.includes(token), `Expected #termsSection to include "${token}"`);
+  }
+
+  // No unverified claims or placeholders
+  for (const forbidden of ['[OFFICIAL_CONTACT_EMAIL]', '[OFFICIAL_CONTACT_PHONE]', '[OFFICIAL_CONTACT_ADDRESS]', '[यहाँ बाद में भरेंगे]', '80G', '12A', 'FCRA']) {
+    assert.equal(termsHtml.includes(forbidden), false, `Forbidden/unverified token "${forbidden}" must not appear in #termsSection`);
+  }
+
+  // 4. DOM route rendering on /terms-of-service toggles cleanly between Hindi & English and shows global footer
+  const vm = await import('node:vm');
+  const appJsCode = fs.readFileSync(path.resolve(__dirname, 'app.js'), 'utf8');
+  const elements = new Map();
+  function makeClassList() {
+    const set = new Set();
+    return {
+      add: (...cls) => cls.forEach((c) => set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      toggle: (c, force) => {
+        if (force === undefined) {
+          if (set.has(c)) { set.delete(c); return false; }
+          set.add(c); return true;
+        }
+        if (force) { set.add(c); return true; }
+        set.delete(c); return false;
+      },
+      contains: (c) => set.has(c)
+    };
+  }
+  function makeNode(id, tagName = 'div') {
+    const listeners = {};
+    return {
+      id,
+      tagName: tagName.toUpperCase(),
+      value: '',
+      href: '#',
+      textContent: '',
+      classList: makeClassList(),
+      addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+      dispatchEvent(evt) {
+        const e = Object.assign({ preventDefault() {}, target: this }, evt);
+        for (const fn of listeners[evt.type] || []) fn(e);
+      },
+      focus() {},
+      closest() { return null; },
+      querySelectorAll() { return []; }
+    };
+  }
+  for (const m of html.matchAll(/<([a-zA-Z0-9]+)[^>]*\bid="([^"]+)"/g)) {
+    elements.set(m[2], makeNode(m[2], m[1]));
+  }
+  const docListeners = {};
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    URL,
+    window: null,
+    document: {
+      documentElement: { lang: 'hi' },
+      head: { appendChild() {} },
+      body: { classList: makeClassList() },
+      title: '',
+      getElementById: (id) => elements.get(id) || null,
+      createElement: (tag) => makeNode('dyn_' + tag, tag),
+      addEventListener: (t, fn) => { (docListeners[t] ||= []).push(fn); }
+    },
+    fetch: async () => ({ ok: false, status: 404, json: async () => ({}) }),
+    navigator: { onLine: true },
+    history: {
+      pushState(_s, _t, url) {
+        sandbox.location.pathname = String(url);
+      },
+      replaceState() {}
+    },
+    addEventListener() {},
+    location: { pathname: '/terms-of-service', search: '', href: 'https://gen-lang-client-0821187064.web.app/terms-of-service' },
+    encodeURIComponent,
+    decodeURIComponent
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(appJsCode, sandbox);
+  for (const fn of docListeners.DOMContentLoaded || []) await fn();
+
+  assert.equal(elements.get('termsSection').classList.contains('hidden'), false);
+  assert.equal(elements.get('privacySection').classList.contains('hidden'), true);
+  assert.equal(elements.get('homeDashboard').classList.contains('hidden'), true);
+  assert.equal(elements.get('siteFooter').classList.contains('hidden'), false);
+  assert.equal(elements.get('termsContentHi').classList.contains('hidden'), false);
+  assert.equal(elements.get('termsContentEn').classList.contains('hidden'), true);
+
+  elements.get('termsLangEnBtn').dispatchEvent({ type: 'click' });
+  assert.equal(elements.get('termsContentHi').classList.contains('hidden'), true);
+  assert.equal(elements.get('termsContentEn').classList.contains('hidden'), false);
+  assert.equal(elements.get('navTermsText').textContent, 'Terms of Service');
+  assert.equal(elements.get('footerTermsLink').textContent, 'Terms of Service (सेवा की शर्तें)');
+  assert.equal(elements.get('footerHomeLink').textContent, 'Homepage (होमपेज)');
+
+  // Navigate to Homepage -> home footer visible, secondary global footer hidden
+  elements.get('footerHomeLink').dispatchEvent({ type: 'click' });
+  assert.equal(elements.get('homeDashboard').classList.contains('hidden'), false);
+  assert.equal(elements.get('termsSection').classList.contains('hidden'), true);
+  assert.equal(elements.get('siteFooter').classList.contains('hidden'), true);
+});
+
+
 

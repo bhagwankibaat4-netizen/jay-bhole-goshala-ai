@@ -14,6 +14,7 @@
   var FIREBASE_STORAGE_BUCKET = 'gen-lang-client-0821187064.firebasestorage.app';
   var PUBLIC_HOSTING_ORIGIN = 'https://gen-lang-client-0821187064.web.app';
   var PRIVACY_POLICY_PATH = '/privacy-policy';
+  var TERMS_OF_SERVICE_PATH = '/terms-of-service';
   var DELETE_ACCOUNT_PATH = '/delete-account';
   var ANIMAL_CODE_REGEX = /^[A-Z0-9][A-Z0-9_-]{1,39}$/;
   var CATTLE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9_-]{1,127}$/;
@@ -629,8 +630,12 @@
       rcptWhatsappBtn: 'WhatsApp रसीद',
       navPrivacyText: 'गोपनीयता नीति',
       homePrivacyLinkText: 'गोपनीयता नीति (Privacy Policy)',
+      navTermsText: 'सेवा की शर्तें',
+      homeHomeLinkText: 'होमपेज (Homepage)',
+      homeTermsLinkText: 'सेवा की शर्तें (Terms of Service)',
       navDeleteAccountText: 'खाता हटाएँ',
       homeDeleteAccountLinkText: 'खाता हटाएँ (Delete Account)',
+      siteFooterMeta: 'जय भोले गौशाला समिति • पंजीयन क्रमांक: 2404',
       delPageTitle: 'मेरा खाता हटाएँ | जय भोले गौशाला समिति',
       delPortalBadge: 'सुरक्षित खाता विलोपन • Secure Account Deletion',
       delHeroTitle: 'जय भोले गौशाला समिति — मेरा खाता हटाएँ',
@@ -668,7 +673,12 @@
       privacyPortalBadge: 'आधिकारिक गोपनीयता नीति • Official Privacy Policy',
       privacyHeroTitle: 'जय भोले गौशाला समिति — गोपनीयता नीति',
       privacyHeroSub: 'Android ऐप और वेब पोर्टल में डेटा संग्रह, उपयोग, सुरक्षा और गोपनीयता की संपूर्ण जानकारी।',
-      privacyLangHint: 'भाषा चुनें (Choose Language): ऊपर या यहाँ से हिन्दी और English दोनों में नीति पढ़ें।'
+      privacyLangHint: 'भाषा चुनें (Choose Language): ऊपर या यहाँ से हिन्दी और English दोनों में नीति पढ़ें।',
+      termsPageTitle: 'सेवा की शर्तें | जय भोले गौशाला समिति',
+      termsPortalBadge: 'आधिकारिक सेवा की शर्तें • Terms of Service',
+      termsHeroTitle: 'जय भोले गौशाला समिति — सेवा की शर्तें',
+      termsHeroSub: 'Android ऐप और आधिकारिक वेब पोर्टल के उपयोग, दान, गौदत्तक योजना, AI सहायक एवं उपयोगकर्ता जिम्मेदारियों की नियम-शर्तें।',
+      termsLangHint: 'भाषा चुनें (Choose Language): नीचे हिन्दी या English में सेवा की शर्तें पढ़ें।'
     },
     en: {
       homePageTitle: 'Jay Bhole Gosala Samiti | Official Digital Portal',
@@ -854,8 +864,12 @@
       rcptWhatsappBtn: 'WhatsApp Receipt',
       navPrivacyText: 'Privacy Policy',
       homePrivacyLinkText: 'Privacy Policy (गोपनीयता नीति)',
+      navTermsText: 'Terms of Service',
+      homeHomeLinkText: 'Homepage (होमपेज)',
+      homeTermsLinkText: 'Terms of Service (सेवा की शर्तें)',
       navDeleteAccountText: 'Delete Account',
       homeDeleteAccountLinkText: 'Delete Account (खाता हटाएँ)',
+      siteFooterMeta: 'Jay Bhole Gosala Samiti • Reg. No.: 2404',
       delPageTitle: 'Delete My Account | Jay Bhole Gosala Samiti',
       delPortalBadge: 'Secure Account Deletion • सुरक्षित खाता विलोपन',
       delHeroTitle: 'Jay Bhole Gosala Samiti — Delete My Account',
@@ -893,7 +907,12 @@
       privacyPortalBadge: 'Official Privacy Policy • आधिकारिक गोपनीयता नीति',
       privacyHeroTitle: 'Jay Bhole Gosala Samiti — Privacy Policy',
       privacyHeroSub: 'Complete disclosure of data collection, usage, security, and privacy across our Android app and web portal.',
-      privacyLangHint: 'Choose Language (भाषा चुनें): Read this policy in Hindi or English below.'
+      privacyLangHint: 'Choose Language (भाषा चुनें): Read this policy in Hindi or English below.',
+      termsPageTitle: 'Terms of Service | Jay Bhole Gosala Samiti',
+      termsPortalBadge: 'Official Terms of Service • आधिकारिक सेवा की शर्तें',
+      termsHeroTitle: 'Jay Bhole Gosala Samiti — Terms of Service',
+      termsHeroSub: 'Terms governing use of the Android app and web portal, donations, cow sponsorship, AI assistant disclaimers, and user responsibilities.',
+      termsLangHint: 'Choose Language (भाषा चुनें): Read the Terms of Service in Hindi or English below.'
     }
   };
 
@@ -963,6 +982,10 @@
 
     if (/^\/privacy(-policy)?(\/)?$/i.test(path)) {
       return { view: 'privacy', animalCode: null, cattleId: null };
+    }
+
+    if (/^\/terms(-of-service)?(\/)?$/i.test(path)) {
+      return { view: 'terms', animalCode: null, cattleId: null };
     }
 
     if (/^\/delete-account(\/)?$/i.test(path)) {
@@ -2085,6 +2108,7 @@
     FIREBASE_STORAGE_BUCKET: FIREBASE_STORAGE_BUCKET,
     PUBLIC_HOSTING_ORIGIN: PUBLIC_HOSTING_ORIGIN,
     PRIVACY_POLICY_PATH: PRIVACY_POLICY_PATH,
+    TERMS_OF_SERVICE_PATH: TERMS_OF_SERVICE_PATH,
     DELETE_ACCOUNT_PATH: DELETE_ACCOUNT_PATH,
     DEFAULT_FUNCTIONS_BASE_URL: DEFAULT_FUNCTIONS_BASE_URL,
     WEB_APP_CHECK_CONFIG: WEB_APP_CHECK_CONFIG,
@@ -2686,6 +2710,19 @@
     if (el('privacyContentEn')) el('privacyContentEn').classList.toggle('hidden', !isEn);
   }
 
+  function renderTermsPage(dict) {
+    document.title = dict.termsPageTitle;
+    if (el('termsPortalBadge')) setText('termsPortalBadge', dict.termsPortalBadge);
+    if (el('termsHeroTitle')) setText('termsHeroTitle', dict.termsHeroTitle);
+    if (el('termsHeroSub')) setText('termsHeroSub', dict.termsHeroSub);
+    if (el('termsLangHint')) setText('termsLangHint', dict.termsLangHint);
+    var isEn = state.lang === 'en';
+    if (el('termsLangHiBtn')) el('termsLangHiBtn').classList.toggle('active', !isEn);
+    if (el('termsLangEnBtn')) el('termsLangEnBtn').classList.toggle('active', isEn);
+    if (el('termsContentHi')) el('termsContentHi').classList.toggle('hidden', isEn);
+    if (el('termsContentEn')) el('termsContentEn').classList.toggle('hidden', !isEn);
+  }
+
   function renderDeleteAccountPage(dict) {
     document.title = dict.delPageTitle;
     setText('delPortalBadge', dict.delPortalBadge);
@@ -2836,6 +2873,7 @@
     el('homeDashboard').classList.add('hidden');
     if (el('donateSection')) el('donateSection').classList.add('hidden');
     if (el('privacySection')) el('privacySection').classList.add('hidden');
+    if (el('termsSection')) el('termsSection').classList.add('hidden');
     if (el('deleteAccountSection')) el('deleteAccountSection').classList.add('hidden');
     el('loadingState').classList.add('hidden');
     el('errorState').classList.add('hidden');
@@ -2855,9 +2893,17 @@
     setText('toolbarBrand', dict.toolbarBrand);
     setText('navDonateText', dict.navDonateText);
     if (el('navPrivacyText')) setText('navPrivacyText', dict.navPrivacyText);
+    if (el('navTermsText')) setText('navTermsText', dict.navTermsText);
     if (el('navDeleteAccountText')) setText('navDeleteAccountText', dict.navDeleteAccountText);
+    if (el('homeHomeLink')) setText('homeHomeLink', dict.homeHomeLinkText);
     if (el('homePrivacyLink')) setText('homePrivacyLink', dict.homePrivacyLinkText);
+    if (el('homeTermsLink')) setText('homeTermsLink', dict.homeTermsLinkText);
     if (el('homeDeleteAccountLink')) setText('homeDeleteAccountLink', dict.homeDeleteAccountLinkText);
+    if (el('footerHomeLink')) setText('footerHomeLink', dict.homeHomeLinkText);
+    if (el('footerPrivacyLink')) setText('footerPrivacyLink', dict.homePrivacyLinkText);
+    if (el('footerTermsLink')) setText('footerTermsLink', dict.homeTermsLinkText);
+    if (el('footerDeleteAccountLink')) setText('footerDeleteAccountLink', dict.homeDeleteAccountLinkText);
+    if (el('siteFooterMeta')) setText('siteFooterMeta', dict.siteFooterMeta);
     setText('homeDonateCtaText', dict.homeDonateCtaText);
     setText('backHomeNavText', dict.backHomeNav);
     setText('offlineBannerText', dict.offlineBanner);
@@ -2868,6 +2914,7 @@
     setText('errorHomeBtn', dict.btnGoHome);
 
     el('backHomeNavBtn').classList.toggle('hidden', state.routeView === 'home');
+    if (el('siteFooter')) el('siteFooter').classList.toggle('hidden', state.routeView === 'home');
 
     hideAllViews();
 
@@ -2889,6 +2936,13 @@
     if (state.routeView === 'privacy') {
       renderPrivacyPage(dict);
       if (el('privacySection')) el('privacySection').classList.remove('hidden');
+      return;
+    }
+
+    // 1c2. Terms of Service Route (/terms-of-service or /terms)
+    if (state.routeView === 'terms') {
+      renderTermsPage(dict);
+      if (el('termsSection')) el('termsSection').classList.remove('hidden');
       return;
     }
 
@@ -3157,6 +3211,12 @@
       return;
     }
 
+    if (resolved.view === 'terms') {
+      state.errorKind = null;
+      renderUI();
+      return;
+    }
+
     if (resolved.view === 'delete_account') {
       state.errorKind = null;
       if (webAuthState.user) {
@@ -3211,36 +3271,54 @@
         navigateTo(PRIVACY_POLICY_PATH);
       });
     }
+    if (el('navTermsBtn')) {
+      el('navTermsBtn').addEventListener('click', function (evt) {
+        evt.preventDefault();
+        navigateTo(TERMS_OF_SERVICE_PATH);
+      });
+    }
     if (el('navDeleteAccountBtn')) {
       el('navDeleteAccountBtn').addEventListener('click', function (evt) {
         evt.preventDefault();
         navigateTo(DELETE_ACCOUNT_PATH);
       });
     }
-    if (el('homePrivacyLink')) {
-      el('homePrivacyLink').addEventListener('click', function (evt) {
-        evt.preventDefault();
-        navigateTo(PRIVACY_POLICY_PATH);
-      });
-    }
-    if (el('homeDeleteAccountLink')) {
-      el('homeDeleteAccountLink').addEventListener('click', function (evt) {
-        evt.preventDefault();
-        navigateTo(DELETE_ACCOUNT_PATH);
-      });
-    }
-    if (el('privacyDeleteLinkHi')) {
-      el('privacyDeleteLinkHi').addEventListener('click', function (evt) {
-        evt.preventDefault();
-        navigateTo(DELETE_ACCOUNT_PATH);
-      });
-    }
-    if (el('privacyDeleteLinkEn')) {
-      el('privacyDeleteLinkEn').addEventListener('click', function (evt) {
-        evt.preventDefault();
-        navigateTo(DELETE_ACCOUNT_PATH);
-      });
-    }
+    var homeNavIds = ['homeHomeLink', 'footerHomeLink', 'termsHomeUrlHi', 'termsHomeUrlEn'];
+    homeNavIds.forEach(function (id) {
+      if (el(id)) {
+        el(id).addEventListener('click', function (evt) {
+          evt.preventDefault();
+          navigateTo('/');
+        });
+      }
+    });
+    var privacyNavIds = ['homePrivacyLink', 'footerPrivacyLink', 'termsPrivacyLinkHi', 'termsPrivacyLinkEn', 'termsPrivacyUrlHi', 'termsPrivacyUrlEn'];
+    privacyNavIds.forEach(function (id) {
+      if (el(id)) {
+        el(id).addEventListener('click', function (evt) {
+          evt.preventDefault();
+          navigateTo(PRIVACY_POLICY_PATH);
+        });
+      }
+    });
+    var termsNavIds = ['homeTermsLink', 'footerTermsLink', 'privacyTermsLinkHi', 'privacyTermsLinkEn'];
+    termsNavIds.forEach(function (id) {
+      if (el(id)) {
+        el(id).addEventListener('click', function (evt) {
+          evt.preventDefault();
+          navigateTo(TERMS_OF_SERVICE_PATH);
+        });
+      }
+    });
+    var deleteNavIds = ['homeDeleteAccountLink', 'footerDeleteAccountLink', 'privacyDeleteLinkHi', 'privacyDeleteLinkEn', 'termsDeleteLinkHi', 'termsDeleteLinkEn'];
+    deleteNavIds.forEach(function (id) {
+      if (el(id)) {
+        el(id).addEventListener('click', function (evt) {
+          evt.preventDefault();
+          navigateTo(DELETE_ACCOUNT_PATH);
+        });
+      }
+    });
     if (el('privacyLangHiBtn')) {
       el('privacyLangHiBtn').addEventListener('click', function () {
         state.lang = 'hi';
@@ -3249,6 +3327,18 @@
     }
     if (el('privacyLangEnBtn')) {
       el('privacyLangEnBtn').addEventListener('click', function () {
+        state.lang = 'en';
+        renderUI();
+      });
+    }
+    if (el('termsLangHiBtn')) {
+      el('termsLangHiBtn').addEventListener('click', function () {
+        state.lang = 'hi';
+        renderUI();
+      });
+    }
+    if (el('termsLangEnBtn')) {
+      el('termsLangEnBtn').addEventListener('click', function () {
         state.lang = 'en';
         renderUI();
       });

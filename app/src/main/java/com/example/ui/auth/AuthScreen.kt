@@ -1,7 +1,9 @@
 package com.example.ui.auth
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +35,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
+import androidx.lifecycle.lifecycleScope
 import com.example.R
 import com.example.core.AppLanguage
 import com.example.core.GosalaBrand
@@ -63,10 +66,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "Auth"
@@ -89,9 +94,13 @@ fun AuthScreen(
     googleSignInDispatcher: ((Context, CredentialManager, CoroutineScope, () -> Unit, (String) -> Unit, () -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context, sharedCredentialManager) {
-        sharedCredentialManager ?: CredentialManager.create(context)
+    val hostActivity = remember(context) { context.findHostActivity() }
+    val composeScope = rememberCoroutineScope()
+    val executionScope = remember(hostActivity, composeScope) {
+        (hostActivity as? ComponentActivity)?.lifecycleScope ?: composeScope
+    }
+    val credentialManager = remember(hostActivity, context, sharedCredentialManager) {
+        sharedCredentialManager ?: CredentialManager.create(hostActivity ?: context)
     }
 
     var isGoogleLoading by remember { mutableStateOf(false) }
@@ -101,9 +110,12 @@ fun AuthScreen(
     var successBanner by remember { mutableStateOf<String?>(null) }
     var showPrivacyPolicy by remember { mutableStateOf(false) }
     var showSamitiRules by remember { mutableStateOf(false) }
+    var hasAttemptedAutoSignIn by remember { mutableStateOf(false) }
     val googleSignInLock = remember { AtomicBoolean(false) }
     val autoSignInLock = remember { AtomicBoolean(false) }
     var autoSignInJob by remember { mutableStateOf<Job?>(null) }
+    val onAuthSuccessLatest by rememberUpdatedState(onAuthSuccess)
+    val onAuthAttemptStartLatest by rememberUpdatedState(onAuthAttemptStart)
 
     val isAnyBusy = isGoogleLoading || isEmailBusy || isResolvingSession
 
@@ -120,50 +132,52 @@ fun AuthScreen(
             Log.d(TAG, "Ignored duplicate Google Sign-In tap while another request is active")
             return
         }
-        // Cancel any background auto sign-in attempt before launching manual picker so CredentialManager never collides
-        autoSignInJob?.cancel()
+        // Detach any running auto sign-in job so onGoogleSignInClicked cleanly cancels & awaits it before launching manual picker
+        val inFlightAutoJob = autoSignInJob
         autoSignInJob = null
         autoSignInLock.set(false)
+        hasAttemptedAutoSignIn = true
 
         authError = null
         showGoogleRetry = false
         successBanner = null
         isGoogleLoading = true
-        onAuthAttemptStart(selectedPortal)
+        onAuthAttemptStartLatest(selectedPortal)
         val handleSuccess: () -> Unit = {
             googleSignInLock.set(false)
             isGoogleLoading = false
             showGoogleRetry = false
-            onAuthSuccess()
+            onAuthSuccessLatest()
         }
         val handleError: (String) -> Unit = { msg ->
             googleSignInLock.set(false)
             isGoogleLoading = false
             showGoogleRetry = true
-            onAuthAttemptStart(null)
+            onAuthAttemptStartLatest(null)
             authError = msg
         }
         val handleCancelledWithMessage: (String) -> Unit = { msg ->
             googleSignInLock.set(false)
             isGoogleLoading = false
             showGoogleRetry = true
-            onAuthAttemptStart(null)
+            onAuthAttemptStartLatest(null)
             authError = msg
         }
         val handleCancelled: () -> Unit = {
             handleCancelledWithMessage(
                 str(
                     language,
-                    "Google साइन-इन रद्द कर दिया गया [GetCredentialCancellationException]। कृपया पुनः प्रयास करें।",
-                    "Google Sign-In was cancelled [GetCredentialCancellationException]. Please tap Retry to try again."
+                    "Google साइन-इन रद्द कर दिया गया [GetCredentialCancellationException] (Stage: ACCOUNT_CHOOSER)। कृपया पुनः प्रयास करें।",
+                    "Google Sign-In was cancelled [GetCredentialCancellationException] (Stage: ACCOUNT_CHOOSER). Please tap Retry to try again."
                 )
             )
         }
         if (googleSignInDispatcher != null) {
+            inFlightAutoJob?.cancel()
             googleSignInDispatcher(
                 context,
                 credentialManager,
-                scope,
+                composeScope,
                 handleSuccess,
                 handleError,
                 handleCancelled
@@ -172,20 +186,24 @@ fun AuthScreen(
             onGoogleSignInClicked(
                 context = context,
                 credentialManager = credentialManager,
-                language = language,
                 onAuthSuccess = handleSuccess,
                 onAuthError = handleError,
-                scope = scope,
+                scope = executionScope,
                 onAuthCancelled = handleCancelled,
-                onAuthCancelledWithMessage = handleCancelledWithMessage
+                language = language,
+                onAuthCancelledWithMessage = handleCancelledWithMessage,
+                priorAutoSignInJob = inFlightAutoJob
             )
         }
     }
 
     LaunchedEffect(skipAutoSignIn, selectedPortal, sessionError) {
         if (!skipAutoSignIn &&
+            !hasAttemptedAutoSignIn &&
             selectedPortal == LoginPortal.PUBLIC &&
             sessionError.isNullOrBlank() &&
+            authError.isNullOrBlank() &&
+            !showGoogleRetry &&
             !isGoogleLoading &&
             !isEmailBusy &&
             !isResolvingSession &&
@@ -193,18 +211,22 @@ fun AuthScreen(
             !autoSignInLock.get()
         ) {
             delay(550)
-            if (!isGoogleLoading &&
+            if (!hasAttemptedAutoSignIn &&
+                authError.isNullOrBlank() &&
+                !showGoogleRetry &&
+                !isGoogleLoading &&
                 !isEmailBusy &&
                 !isResolvingSession &&
                 !googleSignInLock.get() &&
                 !autoSignInLock.get()
             ) {
+                hasAttemptedAutoSignIn = true
                 autoSignInJob = attemptAutoSignIn(
                     context = context,
                     credentialManager = credentialManager,
-                    onAuthSuccess = onAuthSuccess,
+                    onAuthSuccess = onAuthSuccessLatest,
                     onUnauthenticated = {},
-                    scope = scope,
+                    scope = composeScope,
                     activeManualLock = googleSignInLock,
                     autoSignInLock = autoSignInLock
                 )
@@ -784,9 +806,18 @@ internal fun extractSafeCredentialDiagnosticCode(exception: Throwable): String? 
 private fun formatCodeSuffix(code: String?): String =
     if (code.isNullOrBlank()) "" else " [$code]"
 
+internal enum class GoogleSignInStage {
+    PRECHECK,
+    ACCOUNT_CHOOSER,
+    CREDENTIAL_RETRIEVAL,
+    FIREBASE_AUTH,
+    DASHBOARD_NAVIGATION
+}
+
 internal fun classifyGoogleCancellationException(
     exception: Throwable,
-    language: AppLanguage
+    language: AppLanguage,
+    stage: GoogleSignInStage = GoogleSignInStage.ACCOUNT_CHOOSER
 ): GoogleCancellationOutcome {
     val statusCode = extractApiStatusCode(exception)
     val fullText = generateSequence(exception) { it.cause }
@@ -872,15 +903,23 @@ internal fun classifyGoogleCancellationException(
                 "Google Play Services encountered an internal error$suffix. Please try again."
             )
         )
-        else -> GoogleCancellationOutcome(
-            isConfigurationOrSystemFailure = false,
-            diagnosticCode = safeCode,
-            userMessage = str(
-                language,
-                "Google साइन-इन रद्द कर दिया गया$suffix। कृपया पुनः प्रयास करें।",
-                "Google Sign-In was cancelled$suffix. Please tap Retry to try again."
+        else -> {
+            val detail = sanitizeErrorDetailForDisplay(exception.message)
+            val stageHint = if (detail != null) {
+                " (Stage: ${stage.name}, $detail)"
+            } else {
+                " (Stage: ${stage.name})"
+            }
+            GoogleCancellationOutcome(
+                isConfigurationOrSystemFailure = false,
+                diagnosticCode = safeCode,
+                userMessage = str(
+                    language,
+                    "Google साइन-इन रद्द कर दिया गया$suffix$stageHint। कृपया पुनः प्रयास करें।",
+                    "Google Sign-In was cancelled$suffix$stageHint. Please tap Retry to try again."
+                )
             )
-        )
+        }
     }
 }
 
@@ -1087,16 +1126,24 @@ private suspend fun fetchManualGoogleCredentialWithFallback(
 ): androidx.credentials.Credential {
     val primaryOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val primaryRequest = GetCredentialRequest.Builder().addCredentialOption(primaryOption).build()
+    Log.d(
+        TAG,
+        "Stage=${GoogleSignInStage.ACCOUNT_CHOOSER} starting GetSignInWithGoogleOption (sdk=${Build.VERSION.SDK_INT}, activity=${activity.javaClass.simpleName})"
+    )
     return try {
         credentialManager.getCredential(activity, primaryRequest).credential
     } catch (e: GetCredentialCancellationException) {
+        Log.w(
+            TAG,
+            "Stage=${GoogleSignInStage.ACCOUNT_CHOOSER} GetSignInWithGoogleOption threw GetCredentialCancellationException (detail=${sanitizeErrorDetailForDisplay(e.message)})"
+        )
         throw e
     } catch (e: NoCredentialException) {
-        val outcome = classifyGoogleCancellationException(e, language)
+        val outcome = classifyGoogleCancellationException(e, language, GoogleSignInStage.ACCOUNT_CHOOSER)
         if (outcome.isConfigurationOrSystemFailure) throw e
         Log.w(
             TAG,
-            "Primary GetSignInWithGoogleOption returned bare NoCredentialException; retrying once with GetGoogleIdOption(filterByAuthorizedAccounts=false)"
+            "Stage=${GoogleSignInStage.ACCOUNT_CHOOSER} GetSignInWithGoogleOption returned bare NoCredentialException; retrying once with GetGoogleIdOption(filterByAuthorizedAccounts=false)"
         )
         val fallbackOption = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(false)
@@ -1108,7 +1155,7 @@ private suspend fun fetchManualGoogleCredentialWithFallback(
     } catch (e: GetCredentialUnsupportedException) {
         Log.w(
             TAG,
-            "Primary GetSignInWithGoogleOption unsupported on this device; falling back to GetGoogleIdOption(filterByAuthorizedAccounts=false)"
+            "Stage=${GoogleSignInStage.ACCOUNT_CHOOSER} GetSignInWithGoogleOption unsupported; falling back to GetGoogleIdOption(filterByAuthorizedAccounts=false)"
         )
         val fallbackOption = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(false)
@@ -1132,7 +1179,8 @@ fun onGoogleSignInClicked(
     firebaseTimeoutMs: Long = GOOGLE_FIREBASE_SIGNIN_TIMEOUT_MS,
     fetchGoogleIdTokenOverride: (suspend () -> String)? = null,
     signInWithGoogleIdTokenOverride: (suspend (String) -> Unit)? = null,
-    onAuthCancelledWithMessage: ((String) -> Unit)? = null
+    onAuthCancelledWithMessage: ((String) -> Unit)? = null,
+    priorAutoSignInJob: Job? = null
 ) {
     val activity = if (fetchGoogleIdTokenOverride == null) {
         context.findHostActivity()
@@ -1140,7 +1188,7 @@ fun onGoogleSignInClicked(
         null
     }
     if (fetchGoogleIdTokenOverride == null && activity == null) {
-        Log.e(TAG, "Google Sign-In Step 1 failed: unable to resolve Activity from context=${context.javaClass.name}")
+        Log.e(TAG, "Stage=${GoogleSignInStage.PRECHECK} failed: unable to resolve Activity from context=${context.javaClass.name}")
         onAuthError(
             str(
                 language,
@@ -1153,7 +1201,7 @@ fun onGoogleSignInClicked(
 
     val clientId = resolveDefaultWebClientId(context)
     if (clientId == null || !clientId.endsWith(".apps.googleusercontent.com")) {
-        Log.e(TAG, "Google Sign-In Step 1 failed: default_web_client_id missing or invalid for package=${context.packageName}")
+        Log.e(TAG, "Stage=${GoogleSignInStage.PRECHECK} failed: default_web_client_id missing or invalid for package=${context.packageName}")
         onAuthError(
             str(
                 language,
@@ -1164,10 +1212,21 @@ fun onGoogleSignInClicked(
         return
     }
 
-    Log.d(TAG, "Google Sign-In Step 1 OK: package=${context.packageName}, launching CredentialManager")
+    Log.d(
+        TAG,
+        "Stage=${GoogleSignInStage.PRECHECK} OK: package=${context.packageName}, sdk=${Build.VERSION.SDK_INT}, clientIdSuffix=${clientId.takeLast(32)}"
+    )
     scope.launch {
+        var currentStage = GoogleSignInStage.ACCOUNT_CHOOSER
         var settled = false
         try {
+            if (priorAutoSignInJob != null && priorAutoSignInJob.isActive) {
+                Log.d(TAG, "Stage=${GoogleSignInStage.PRECHECK}: awaiting auto sign-in cancellation before opening manual chooser")
+                withTimeoutOrNull(1_500L) {
+                    priorAutoSignInJob.cancelAndJoin()
+                }
+            }
+
             val idToken: String = if (fetchGoogleIdTokenOverride != null) {
                 withTimeout(credentialTimeoutMs) { fetchGoogleIdTokenOverride() }.trim()
             } else {
@@ -1179,9 +1238,10 @@ fun onGoogleSignInClicked(
                         language = language
                     )
                 }
-                Log.d(TAG, "Google Sign-In Step 2 OK: Credential received type=${cred.type}")
+                currentStage = GoogleSignInStage.CREDENTIAL_RETRIEVAL
+                Log.d(TAG, "Stage=${GoogleSignInStage.CREDENTIAL_RETRIEVAL} OK: Credential received type=${cred.type}")
                 if (cred !is CustomCredential || cred.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    Log.e(TAG, "Google Sign-In Step 2 failed: unexpected credential type=${cred.type}")
+                    Log.e(TAG, "Stage=${GoogleSignInStage.CREDENTIAL_RETRIEVAL} failed: unexpected credential type=${cred.type}")
                     settled = true
                     onAuthError(
                         str(
@@ -1196,7 +1256,7 @@ fun onGoogleSignInClicked(
             }
 
             if (!isValidGoogleIdTokenJwt(idToken)) {
-                Log.e(TAG, "Google Sign-In Step 3 failed: received blank or malformed Google ID token")
+                Log.e(TAG, "Stage=${GoogleSignInStage.CREDENTIAL_RETRIEVAL} failed: blank or malformed Google ID token")
                 settled = true
                 onAuthError(
                     str(
@@ -1207,8 +1267,10 @@ fun onGoogleSignInClicked(
                 )
                 return@launch
             }
-            Log.d(TAG, "Google Sign-In Step 3 OK: Valid Google ID token extracted (length=${idToken.length})")
+            Log.d(TAG, "Stage=${GoogleSignInStage.CREDENTIAL_RETRIEVAL} OK: Valid Google ID token JWT extracted")
 
+            currentStage = GoogleSignInStage.FIREBASE_AUTH
+            Log.d(TAG, "Stage=${GoogleSignInStage.FIREBASE_AUTH} starting Firebase signInWithCredential")
             withTimeout(firebaseTimeoutMs) {
                 if (signInWithGoogleIdTokenOverride != null) {
                     signInWithGoogleIdTokenOverride(idToken)
@@ -1217,21 +1279,23 @@ fun onGoogleSignInClicked(
                     val authResult = Firebase.auth.signInWithCredential(firebaseCred).await()
                     val signedInUser = authResult.user ?: Firebase.auth.currentUser
                         ?: throw IllegalStateException("Firebase user missing after signInWithCredential")
-                    Log.i(TAG, "Google Sign-In Step 4 OK: Firebase signed in uid=${signedInUser.uid}")
+                    Log.i(TAG, "Stage=${GoogleSignInStage.FIREBASE_AUTH} OK: Firebase signed in uid=${signedInUser.uid}")
                 }
             }
 
+            currentStage = GoogleSignInStage.DASHBOARD_NAVIGATION
+            Log.d(TAG, "Stage=${GoogleSignInStage.DASHBOARD_NAVIGATION} handing off to MainActivity session resolution")
             settled = true
             onAuthSuccess()
         } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Google Sign-In timed out while verifying account: ${sanitizeErrorDetailForDisplay(e.message)}", e)
+            Log.e(TAG, "Stage=$currentStage timed out: ${sanitizeErrorDetailForDisplay(e.message)}", e)
             settled = true
             onAuthError(mapGoogleFirebaseExceptionMessage(e, language))
         } catch (e: GetCredentialCancellationException) {
-            val outcome = classifyGoogleCancellationException(e, language)
+            val outcome = classifyGoogleCancellationException(e, language, currentStage)
             Log.w(
                 TAG,
-                "Google Sign-In Step 2 cancellation (configOrSystem=${outcome.isConfigurationOrSystemFailure}, code=${outcome.diagnosticCode}): ${sanitizeErrorDetailForDisplay(e.message)}",
+                "Stage=$currentStage cancellation (configOrSystem=${outcome.isConfigurationOrSystemFailure}, code=${outcome.diagnosticCode}, detail=${sanitizeErrorDetailForDisplay(e.message)})",
                 e
             )
             settled = true
@@ -1246,7 +1310,7 @@ fun onGoogleSignInClicked(
             val diagnostic = extractSafeCredentialDiagnosticCode(e)
             Log.w(
                 TAG,
-                "Google Sign-In Step 2 failed ($diagnostic): ${sanitizeErrorDetailForDisplay(e.message)}",
+                "Stage=$currentStage NoCredentialException ($diagnostic): ${sanitizeErrorDetailForDisplay(e.message)}",
                 e
             )
             settled = true
@@ -1254,26 +1318,26 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialException) {
             Log.e(
                 TAG,
-                "Google Sign-In Step 2 failed (type=${e.type}, diagnostic=${extractSafeCredentialDiagnosticCode(e)}): ${sanitizeErrorDetailForDisplay(e.message)}",
+                "Stage=$currentStage GetCredentialException (type=${e.type}, diagnostic=${extractSafeCredentialDiagnosticCode(e)}): ${sanitizeErrorDetailForDisplay(e.message)}",
                 e
             )
             settled = true
             onAuthError(mapGoogleCredentialExceptionMessage(e, language))
         } catch (e: CancellationException) {
-            Log.d(TAG, "Google Sign-In coroutine cancelled cleanly (composition left or superseded)")
+            Log.d(TAG, "Stage=$currentStage coroutine cancelled cleanly (activity destroyed or superseded)")
             settled = true
             throw e
         } catch (e: Exception) {
             Log.e(
                 TAG,
-                "Google Sign-In Step 4 failed (${extractSafeCredentialDiagnosticCode(e)}): ${sanitizeErrorDetailForDisplay(e.message)}",
+                "Stage=$currentStage failed (${extractSafeCredentialDiagnosticCode(e)}): ${sanitizeErrorDetailForDisplay(e.message)}",
                 e
             )
             settled = true
             onAuthError(mapGoogleFirebaseExceptionMessage(e, language))
         } finally {
             if (!settled) {
-                Log.w(TAG, "Google Sign-In ended without explicit callback; resetting loading state safely")
+                Log.w(TAG, "Stage=$currentStage ended without explicit callback; resetting loading state safely")
                 onAuthError(
                     str(
                         language,

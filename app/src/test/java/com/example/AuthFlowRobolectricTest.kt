@@ -25,6 +25,7 @@ import com.example.ui.auth.AuthActionResult
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.AuthValidator
 import com.example.ui.auth.EmailAuthGateway
+import com.example.ui.auth.GoogleSignInStage
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.classifyGoogleCancellationException
 import com.example.ui.auth.extractSafeCredentialDiagnosticCode
@@ -43,6 +44,7 @@ import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Status
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -752,5 +754,60 @@ class AuthFlowRobolectricTest {
         assertFalse(sanitized.contains("eyJhbGci"))
         assertTrue(sanitized.contains("[redacted-email]"))
         assertTrue(sanitized.contains("[redacted-token]"))
+    }
+
+    @Test
+    fun `15 manual sign-in cancels prior auto job before chooser and preserves stage detail without re-opening picker`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val credentialManager = CredentialManager.create(context)
+
+        // 1. Prior auto sign-in job is cancelled and joined BEFORE manual credential fetch starts
+        val priorJob = launch { delay(10_000L) }
+        var priorWasInactiveWhenManualStarted = false
+        val done = CompletableDeferred<Unit>()
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = { done.complete(Unit) },
+            onAuthError = { fail("Unexpected error: $it") },
+            scope = this,
+            priorAutoSignInJob = priorJob,
+            fetchGoogleIdTokenOverride = {
+                priorWasInactiveWhenManualStarted = !priorJob.isActive
+                "header.payload.signature"
+            },
+            signInWithGoogleIdTokenOverride = {}
+        )
+        done.await()
+        assertTrue("Manual Google Sign-In must wait for prior auto sign-in job cancellation", priorWasInactiveWhenManualStarted)
+
+        // 2. GetCredentialCancellationException keeps Stage hint + sanitized reason, invokes cancellation once without auto-reopening
+        var pickerInvocations = 0
+        var cancelMessages = 0
+        var capturedCancelMessage: String? = null
+        val cancelDone = CompletableDeferred<Unit>()
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = { fail("Cancelled flow must not succeed") },
+            onAuthError = { fail("Genuine user cancel must route to cancellation callback") },
+            onAuthCancelledWithMessage = { msg ->
+                cancelMessages++
+                capturedCancelMessage = msg
+                cancelDone.complete(Unit)
+            },
+            scope = this,
+            fetchGoogleIdTokenOverride = {
+                pickerInvocations++
+                throw GetCredentialCancellationException("activity is cancelled by the user for user@gmail.com")
+            }
+        )
+        cancelDone.await()
+        assertEquals("Picker must not auto-reopen on user cancellation", 1, pickerInvocations)
+        assertEquals(1, cancelMessages)
+        assertTrue(capturedCancelMessage.orEmpty().contains("[GetCredentialCancellationException]"))
+        assertTrue(capturedCancelMessage.orEmpty().contains("Stage: ${GoogleSignInStage.ACCOUNT_CHOOSER.name}"))
+        assertTrue(capturedCancelMessage.orEmpty().contains("[redacted-email]"))
+        assertFalse(capturedCancelMessage.orEmpty().contains("user@gmail.com"))
     }
 }

@@ -1746,6 +1746,35 @@ html, body {
   color: var(--saffron);
 }
 
+.site-footer {
+  margin-top: 20px;
+  background: #f5f0e4;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--ink-secondary);
+}
+
+.site-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 16px;
+}
+
+.site-footer-meta {
+  font-weight: 700;
+  color: var(--forest-mid);
+  font-size: 0.78rem;
+}
+
 .privacy-page {
   display: flex;
   flex-direction: column;

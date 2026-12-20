@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#124B32" />
+  <meta name="firebase-appcheck-mode" content="recaptcha-enterprise" />
+  <meta name="firebase-recaptcha-site-key" content="6LcK2iYuAAAAAAvucn50WwTpEaKaYhSgHu7igmGu" />
+  <title>जय भोले गौशाला समिति | आधिकारिक डिजिटल पोर्टल</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Noto+Sans+Devanagari:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="page-shell">
+    <!-- Top Toolbar (hidden on print/PDF) -->
+    <header class="top-toolbar no-print">
+      <a id="brandHomeLink" href="/" class="brand-pill" aria-label="जय भोले गौशाला समिति होम">
+        <img src="/assets/goshala-logo.jpg" alt="जय भोले गौशाला समिति लोगो" />
+        <span id="toolbarBrand">जय भोले गौशाला समिति</span>
+      </a>
+      <div class="toolbar-actions">
+        <a id="navDonateBtn" href="/donate" class="btn btn-saffron btn-small">
+          <span id="navDonateText">दान करें</span>
+        </a>
+        <a id="navPrivacyBtn" href="/privacy-policy" class="btn btn-outline btn-small">
+          <span id="navPrivacyText">गोपनीयता नीति</span>
+        </a>
+        <a id="navDeleteAccountBtn" href="/delete-account" class="btn btn-outline btn-small">
+          <span id="navDeleteAccountText">खाता हटाएँ</span>
+        </a>
+        <button id="backHomeNavBtn" type="button" class="btn btn-outline btn-small hidden">
+          <span id="backHomeNavText">होम डैशबोर्ड</span>
+        </button>
+        <div class="lang-toggle" role="group" aria-label="Language switcher">
+          <button id="langHiBtn" type="button" class="lang-btn active">हिन्दी</button>
+          <button id="langEnBtn" type="button" class="lang-btn">English</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Offline Status Banner -->
+    <div id="offlineBanner" class="offline-banner hidden no-print" role="status">
+      <span id="offlineBannerText">इंटरनेट कनेक्शन उपलब्ध नहीं है। कृपया नेटवर्क जाँचकर पुनः प्रयास करें।</span>
+      <button id="offlineRetryBtn" type="button" class="btn btn-outline btn-small">पुनः प्रयास</button>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- HOME DASHBOARD (Root Route: /)                            -->
+    <!-- ========================================================= -->
+    <section id="homeDashboard" class="home-dashboard hidden" aria-label="Jay Bhole Goshala Samiti Home Dashboard">
+      <!-- Hero Card -->
+      <div class="hero-card">
+        <div class="hero-header">
+          <div class="pvc-org-group">
+            <img
+              class="hero-logo"
+              src="/assets/goshala-logo.jpg"
+              alt="जय भोले गौशाला समिति लोगो"
+            />
+            <div class="hero-org-text">
+              <span id="homePortalTag" class="hero-badge">आधिकारिक डिजिटल गौशाला पोर्टल</span>
+              <h1 id="homeTitle">जय भोले गौशाला समिति</h1>
+              <p id="homeSloganPrimary" class="hero-slogan-main">महादेव की कृपा, गौमाता की सेवा।</p>
+              <p id="homeSloganSecondary" class="hero-slogan-sub">बेसहारा गौवंश का सहारा बनना ही हमारा संकल्प है।</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="pvc-ribbon">
+          <span class="verified-pill">
+            <span class="verified-dot" aria-hidden="true"></span>
+            <span id="homePillarText">गौ सेवा • जीव रक्षा • समाज सेवा</span>
+          </span>
+          <span id="homeLocationBadge" class="location-pill">मेहदोरा, पोरसा, मुरैना (म. प्र.)</span>
+        </div>
+
+        <div class="hero-body">
+          <div class="hero-info-col">
+            <div class="section-heading" id="homeLookupKicker">डिजिटल गौ पहचान पत्र खोजें</div>
+            <h2 id="homeLookupHeading" class="lookup-heading">पशु पहचान क्रमांक (Animal ID) से कार्ड खोलें</h2>
+            <p id="homeLookupDesc" class="lookup-desc">
+              यदि आपके पास गौशाला द्वारा जारी पशु पहचान क्रमांक है (जैसे JBGS-G-357), तो नीचे दर्ज करके सीधे सत्यापित PVC डिजिटल गौ पहचान पत्र देखें।
+            </p>
+
+            <form id="cattleLookupForm" class="lookup-form" novalidate>
+              <label for="animalCodeInput" class="sr-only" id="homeLookupInputLabel">पशु पहचान क्रमांक</label>
+              <input
+                id="animalCodeInput"
+                name="animalCode"
+                type="text"
+                class="lookup-input"
+                placeholder="उदाहरण: JBGS-G-357"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="40"
+              />
+              <button id="lookupSubmitBtn" type="submit" class="btn btn-primary">
+                <span id="lookupSubmitText">पहचान पत्र देखें</span>
+              </button>
+            </form>
+            <p id="lookupErrorText" class="lookup-error hidden" role="alert"></p>
+            <div class="hero-quick-links">
+              <a id="homeDonateCtaBtn" href="/donate" class="btn btn-saffron">
+                <span id="homeDonateCtaText">गौ सेवा हेतु ऑनलाइन दान करें</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="hero-visual-col">
+            <div class="hero-photo-card">
+              <img src="/assets/default-cow.jpg" alt="जय भोले गौशाला समिति गौमाता सेवा" />
+              <div class="photo-caption">
+                <span id="homePhotoTitle" class="photo-caption-name">गौमाता की सेवा एवं संरक्षण</span>
+                <span id="homePhotoTag" class="photo-caption-type">QR सत्यापित</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Services & Mission Grid -->
+      <div class="dashboard-grid">
+        <article class="dash-card">
+          <div class="dash-icon dash-icon-forest" aria-hidden="true">ID</div>
+          <h3 id="featCard1Title">डिजिटल गौ पहचान प्रणाली</h3>
+          <p id="featCard1Desc">प्रत्येक पंजीकृत गौवंश के लिए सुरक्षित QR-सत्यापित PVC डिजिटल पहचान पत्र, जिसमें नस्ल, आयु, स्वास्थ्य स्थिति और टीकाकरण विवरण उपलब्ध रहता है।</p>
+        </article>
+
+        <article class="dash-card">
+          <div class="dash-icon dash-icon-saffron" aria-hidden="true">♥</div>
+          <h3 id="featCard2Title">गौ सेवा, आश्रय एवं उपचार</h3>
+          <p id="featCard2Desc">बेसहारा और जरूरतमंद गौवंश के लिए सुरक्षित आश्रय, स्वच्छ चारा-पानी, नियमित पशु चिकित्सा जांच एवं संवेदनशील देखभाल की व्यवस्था।</p>
+        </article>
+
+        <article class="dash-card">
+          <div class="dash-icon dash-icon-gold" aria-hidden="true">✓</div>
+          <h3 id="featCard3Title">पारदर्शी और सुरक्षित रिकॉर्ड</h3>
+          <p id="featCard3Desc">केवल एडमिन द्वारा स्वीकृत सार्वजनिक विवरण ही ऑनलाइन प्रदर्शित होते हैं, जबकि गौशाला का निजी व आंतरिक डेटा पूर्णतः सुरक्षित रहता है।</p>
+        </article>
+      </div>
+
+      <!-- How QR Scanning Works -->
+      <section class="guide-card" aria-labelledby="guideHeading">
+        <div class="section-heading" id="guideKicker">QR सत्यापन प्रक्रिया</div>
+        <h2 id="guideHeading" class="guide-title">Google Lens या QR स्कैनर से पहचान पत्र कैसे देखें?</h2>
+        <div class="steps-grid">
+          <div class="step-item">
+            <span class="step-num">1</span>
+            <div>
+              <h4 id="step1Title">आधिकारिक QR स्कैन करें</h4>
+              <p id="step1Desc">गौवंश के टैग या कार्ड पर छपे QR कोड को Google Lens या किसी भी मोबाइल कैमरे से स्कैन करें।</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="step-num">2</span>
+            <div>
+              <h4 id="step2Title">सत्यापित कार्ड तुरंत खुलेगा</h4>
+              <p id="step2Desc">/cattle/Animal-ID लिंक पर जाते ही गौमाता का फोटो, पहचान विवरण और स्वास्थ्य रिकॉर्ड दिखाई देगा।</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="step-num">3</span>
+            <div>
+              <h4 id="step3Title">प्रिंट, PDF या शेयर करें</h4>
+              <p id="step3Desc">पहचान पत्र को सीधे प्रिंट करें, PDF के रूप में सहेजें या WhatsApp पर साझा करें।</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Official Address Footer -->
+      <footer class="home-footer">
+        <div class="home-footer-org">
+          <strong id="homeFooterOrg">जय भोले गौशाला समिति</strong>
+          <span id="homeFooterAddress">ग्राम – मेहदोरा, विकासखंड – पोरसा, जिला – मुरैना, मध्य प्रदेश, भारत।</span>
+        </div>
+        <span id="homeFooterTag" class="home-footer-tag">सुरक्षित डिजिटल गौवंश पहचान एवं प्रबंधन पोर्टल</span>
+        <div class="upi-action-row">
+          <a id="homePrivacyLink" href="/privacy-policy" class="home-footer-privacy-link">गोपनीयता नीति (Privacy Policy)</a>
+          <a id="homeDeleteAccountLink" href="/delete-account" class="home-footer-privacy-link">खाता हटाएँ (Delete Account)</a>
+        </div>
+      </footer>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- LOADING STATE (Cattle Route: /cattle/{validCattleId})     -->
+    <!-- ========================================================= -->
+    <section id="loadingState" class="state-card hidden" aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <h2 id="loadingTitle">डिजिटल गौ पहचान पत्र लोड हो रहा है...</h2>
+      <p id="loadingSubtitle">जय भोले गौशाला समिति के आधिकारिक रिकॉर्ड से विवरण प्राप्त किया जा रहा है।</p>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- ERROR / INVALID QR / NOT FOUND STATE                      -->
+    <!-- ========================================================= -->
+    <section id="errorState" class="state-card hidden" role="alert">
+      <div class="state-badge" id="errorIcon" aria-hidden="true">!</div>
+      <h2 id="errorTitle">पहचान पत्र उपलब्ध नहीं है</h2>
+      <p id="errorMessage"></p>
+      <div class="state-actions no-print">
+        <button id="retryBtn" type="button" class="btn btn-primary">पुनः प्रयास करें</button>
+        <button id="errorHomeBtn" type="button" class="btn btn-outline">होम डैशबोर्ड पर जाएं</button>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- FULL DIGITAL CATTLE PROFILE PAGE (/cattle/{id})           -->
+    <!-- ========================================================= -->
+    <article id="cowCard" class="pvc-card profile-page hidden" aria-label="Digital Cattle Profile">
+      <!-- 1. Official Goshala Header Band -->
+      <div class="pvc-header">
+        <div class="pvc-org-group">
+          <img
+            id="goshalaLogo"
+            class="pvc-logo"
+            src="/assets/goshala-logo.jpg"
+            alt="जय भोले गौशाला समिति लोगो"
+          />
+          <div class="pvc-org-text">
+            <h1 id="goshalaName">जय भोले गौशाला समिति</h1>
+            <div id="cardTitleSub" class="pvc-org-subtitle">संपूर्ण डिजिटल गौ प्रोफ़ाइल • Official Digital Cattle Profile</div>
+            <div id="goshalaAddressHeader" class="pvc-org-address">ग्राम – मेहदोरा, विकासखंड – पोरसा, जिला – मुरैना, मध्य प्रदेश, भारत।</div>
+          </div>
+        </div>
+        <div class="pvc-doc-chip">
+          <span id="chipKicker" class="chip-kicker">पशु पहचान क्रमांक</span>
+          <span id="headerAnimalCode" class="chip-code">--</span>
+        </div>
+      </div>
+
+      <!-- Verification, Sponsorship & Health Status Ribbon -->
+      <div class="pvc-ribbon">
+        <span class="verified-pill">
+          <span class="verified-dot" aria-hidden="true"></span>
+          <span id="verifiedText">सत्यापित सार्वजनिक गौ रिकॉर्ड (एडमिन स्वीकृत)</span>
+        </span>
+        <div class="ribbon-badges">
+          <span id="sponsorRibbonBadge" class="sponsor-pill hidden">--</span>
+          <span id="healthBadge" class="health-badge health-healthy">--</span>
+        </div>
+      </div>
+
+      <!-- 2. LARGE TOP COW PHOTO HERO -->
+      <section class="profile-hero-wrap" aria-label="Cow Photo">
+        <div id="cowPhotoFrame" class="profile-photo-hero" role="button" tabindex="0" aria-label="पूरा फोटो देखें">
+          <img
+            id="cowPhoto"
+            src="/assets/default-cow.jpg"
+            alt="गौमाता फोटो"
+          />
+          <div id="photoPlaceholderNotice" class="photo-placeholder-badge hidden">
+            फोटो अभी अपलोड नहीं की गई है
+          </div>
+          <div id="photoZoomHint" class="photo-zoom-hint no-print">
+            पूरा फोटो देखने के लिए टैप करें
+          </div>
+          <div class="profile-photo-overlay">
+            <div class="profile-photo-title-group">
+              <h2 id="photoCowName" class="profile-hero-name">--</h2>
+              <div class="profile-hero-chips">
+                <span id="photoCowCode" class="hero-id-chip">--</span>
+                <span id="photoCowType" class="photo-caption-type">--</span>
+                <span id="photoCowBreed" class="photo-caption-type">--</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. FULL PROFILE CONTENT SECTIONS -->
+      <div class="profile-sections">
+        <!-- Core Identity & Physical Details -->
+        <section class="profile-section" aria-labelledby="secIdentity">
+          <div class="identity-headline">
+            <div>
+              <div id="secIdentity" class="section-heading">गौवंश संपूर्ण पहचान विवरण</div>
+              <h2 id="cowName" class="cow-title-name">--</h2>
+            </div>
+            <span id="cowCodePill" class="cow-title-code">--</span>
+          </div>
+
+          <div class="profile-details-grid">
+            <div class="detail-cell">
+              <div id="lblAnimalCode" class="detail-label">यूनिक आईडी (Unique ID)</div>
+              <div id="valAnimalCode" class="detail-value">--</div>
+            </div>
+            <div class="detail-cell">
+              <div id="lblCategory" class="detail-label">पशु प्रकार (Category)</div>
+              <div id="valCategory" class="detail-value">--</div>
+            </div>
+            <div class="detail-cell">
+              <div id="lblBreed" class="detail-label">नस्ल (Breed)</div>
+              <div id="valBreed" class="detail-value">--</div>
+            </div>
+            <div class="detail-cell">
+              <div id="lblAgeDob" class="detail-label">आयु / जन्म तिथि</div>
+              <div id="valAgeDob" class="detail-value">--</div>
+            </div>
+            <div class="detail-cell">
+              <div id="lblSex" class="detail-label">लिंग (Sex)</div>
+              <div id="valSex" class="detail-value">--</div>
+            </div>
+            <div class="detail-cell">
+              <div id="lblColour" class="detail-label">रंग (Colour)</div>
+              <div id="valColour" class="detail-value">--</div>
+            </div>
+            <div class="detail-cell">
+              <div id="lblWeight" class="detail-label">वज़न (Weight)</div>
+              <div id="valWeight" class="detail-value">--</div>
+            </div>
+            <div class="detail-cell">
+              <div id="lblEntryDate" class="detail-label">पंजीकरण / प्रवेश तिथि</div>
+              <div id="valEntryDate" class="detail-value">--</div>
+            </div>
+            <div class="detail-cell">
+              <div id="lblShedNumber" class="detail-label">शेड क्रमांक (Shed No.)</div>
+              <div id="valShedNumber" class="detail-value">--</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Health, Vaccination, Illness & Treatment Record -->
+        <section class="health-panel profile-section" aria-labelledby="secHealth">
+          <div id="secHealth" class="section-heading">स्वास्थ्य, टीकाकरण, बीमारी एवं उपचार रिकॉर्ड</div>
+          <div class="profile-details-grid">
+            <div class="detail-cell">
+              <div id="lblHealthStatus" class="detail-label">वर्तमान स्वास्थ्य स्थिति</div>
+              <div id="valHealthStatus" class="detail-value">--</div>
+            </div>
+            <div class="detail-cell">
+              <div id="lblLastCheckup" class="detail-label">अंतिम स्वास्थ्य जांच</div>
+              <div id="valLastCheckup" class="detail-value">--</div>
+            </div>
+            <div class="detail-cell full-span">
+              <div id="lblVaccination" class="detail-label">टीकाकरण विवरण (Vaccination)</div>
+              <div id="valVaccination" class="detail-value">--</div>
+            </div>
+          </div>
+
+          <div class="timeline-block">
+            <div id="lblHealthTimeline" class="timeline-heading">बीमारी, उपचार एवं चिकित्सा इतिहास</div>
+            <div id="healthHistoryList" class="health-timeline-list"></div>
+            <p id="healthHistoryEmpty" class="empty-record-note hidden">अभी कोई अतिरिक्त बीमारी या उपचार रिकॉर्ड दर्ज नहीं है।</p>
+          </div>
+        </section>
+
+        <!-- Fodder, Feed & Daily Care Record -->
+        <section id="feedSummarySection" class="feed-panel profile-section" aria-labelledby="secFeed">
+          <div class="feed-header-row">
+            <div id="secFeed" class="section-heading">चारा, दाना एवं दैनिक देखभाल रिकॉर्ड</div>
+            <span id="valFeedDate" class="feed-date-chip hidden">--</span>
+          </div>
+          <div id="feedMetricsGrid" class="feed-metrics-grid hidden">
+            <div class="feed-metric-card">
+              <div id="lblGreenFodder" class="detail-label">हरा चारा</div>
+              <div id="valGreenFodder" class="feed-metric-value">--</div>
+            </div>
+            <div class="feed-metric-card">
+              <div id="lblDryFodder" class="detail-label">सूखा चारा / भूसा</div>
+              <div id="valDryFodder" class="feed-metric-value">--</div>
+            </div>
+            <div class="feed-metric-card">
+              <div id="lblConcentrate" class="detail-label">दाना / खली</div>
+              <div id="valConcentrate" class="feed-metric-value">--</div>
+            </div>
+            <div class="feed-metric-card">
+              <div id="lblWaterLiters" class="detail-label">स्वच्छ पानी</div>
+              <div id="valWaterLiters" class="feed-metric-value">--</div>
+            </div>
+            <div class="feed-metric-card">
+              <div id="lblShedCleaned" class="detail-label">शेड स्वच्छता</div>
+              <div id="valShedCleaned" class="feed-metric-value">--</div>
+            </div>
+          </div>
+          <p id="feedEmptyMsg" class="empty-record-note">चारा व दैनिक देखभाल का नवीनतम रिकॉर्ड अभी उपलब्ध नहीं है।</p>
+        </section>
+
+        <!-- Additional Details, Sponsorship, Goshala Info & Verification QR -->
+        <section class="profile-bottom-grid" aria-label="Additional Details and QR Code">
+          <div class="care-panel">
+            <div id="secCare" class="section-heading">विशेष पहचान, गौ-सेवा एवं गौशाला विवरण</div>
+            <div class="care-stack">
+              <div class="detail-cell">
+                <div class="detail-label" id="lblIdentMarks">पहचान चिन्ह / विशेष देखभाल जानकारी</div>
+                <div id="valIdentMarks" class="detail-value">--</div>
+              </div>
+              <div class="detail-cell">
+                <div class="detail-label" id="lblSponsorship">गौ-सेवा / गोद सहायता (Sponsorship)</div>
+                <div id="valSponsorship" class="detail-value">--</div>
+              </div>
+              <div class="detail-cell">
+                <div id="lblGoshalaFull" class="detail-label">गौशाला नाम एवं पता</div>
+                <div id="valGoshalaFull" class="detail-value">--</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="qr-stamp-box qr-profile-box">
+            <div class="qr-canvas-wrap">
+              <canvas id="qrCanvas" width="140" height="140" aria-label="Digital Cow QR Code"></canvas>
+            </div>
+            <div class="qr-meta">
+              <div id="qrLabel" class="qr-meta-label">सत्यापन QR कोड</div>
+              <div id="qrAnimalCode" class="qr-meta-id">--</div>
+              <div id="qrHint" class="qr-meta-hint">Google Lens या किसी भी QR स्कैनर से सीधे यह प्रोफ़ाइल खोलें।</div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Profile Footer -->
+      <div class="pvc-footer">
+        <span id="footerVerified"><strong>जय भोले गौशाला समिति</strong> — सुरक्षित डिजिटल गौवंश पहचान प्रणाली</span>
+        <span id="footerUrl"></span>
+      </div>
+    </article>
+
+    <!-- ========================================================= -->
+    <!-- ONLINE DONATION PAGE (/donate)                            -->
+    <!-- ========================================================= -->
+    <section id="donateSection" class="donate-page hidden" aria-label="Online Donation">
+      <article class="hero-card">
+        <div class="hero-header">
+          <div class="pvc-org-group">
+            <img
+              class="hero-logo"
+              src="/assets/goshala-logo.jpg"
+              alt="जय भोले गौशाला समिति लोगो"
+            />
+            <div class="hero-org-text">
+              <span id="donPortalBadge" class="hero-badge">आधिकारिक गौ सेवा दान पोर्टल</span>
+              <h1 id="donHeroTitle">जय भोले गौशाला समिति — ऑनलाइन दान</h1>
+              <p id="donHeroSub" class="hero-slogan-main">आपका प्रत्येक योगदान निराश्रित गौवंश के चारे, औषधि व संरक्षण में समर्पित है।</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="pvc-ribbon">
+          <span class="verified-pill">
+            <span class="verified-dot" aria-hidden="true"></span>
+            <span id="donTrustPill">पारदर्शी व सत्यापित दान प्रणाली • डिजिटल रसीद सहित</span>
+          </span>
+          <span id="donVerificationPolicyChip" class="sponsor-pill">सफल सत्यापन के बाद ही रसीद जारी</span>
+        </div>
+
+        <div class="donate-body">
+          <form id="webDonationForm" class="donate-form-col" novalidate>
+            <div id="donAuthBanner" class="don-auth-banner don-auth-warn no-print" role="status">
+              <div class="don-auth-copy">
+                <strong id="donAuthStatusTitle">सुरक्षित दान हेतु Google साइन-इन आवश्यक है</strong>
+                <p id="donAuthStatusMsg" class="donate-notice-text">सर्वर-सत्यापित रसीद और सुरक्षा (Firebase Auth + App Check) के लिए कृपया Google से साइन-इन करें।</p>
+              </div>
+              <div class="don-auth-actions">
+                <button id="donGoogleSignInBtn" type="button" class="btn btn-primary btn-small">Google से साइन-इन करें</button>
+                <button id="donSignOutBtn" type="button" class="btn btn-outline btn-small hidden">साइन-आउट</button>
+              </div>
+            </div>
+            <div class="section-heading" id="donAmountHeading">1. दान राशि चुनें (₹)</div>
+            <div id="donPresetGrid" class="amount-chip-grid" role="group" aria-label="Preset Donation Amounts">
+              <button type="button" class="amount-chip" data-amount="51">₹51</button>
+              <button type="button" class="amount-chip" data-amount="101">₹101</button>
+              <button type="button" class="amount-chip" data-amount="251">₹251</button>
+              <button type="button" class="amount-chip active" data-amount="501">₹501</button>
+              <button type="button" class="amount-chip" data-amount="1001">₹1,001</button>
+              <button type="button" class="amount-chip" data-amount="1100">₹1,100</button>
+              <button type="button" class="amount-chip" data-amount="2100">₹2,100</button>
+            </div>
+
+            <div class="donate-field">
+              <label for="donAmountInput" id="donAmountLabel">कस्टम दान राशि (₹) *</label>
+              <input id="donAmountInput" type="number" min="1" max="10000000" value="501" class="donate-input" required />
+            </div>
+
+            <label class="anon-toggle-row">
+              <input id="donAnonymousCheckbox" type="checkbox" />
+              <span id="donAnonymousLabel">गुप्त दान करें (रसीद पर नाम गोपनीय रहेगा)</span>
+            </label>
+
+            <div class="donate-form-grid">
+              <div class="donate-field" id="donNameWrap">
+                <label for="donNameInput" id="donNameLabel">दानदाता का नाम (वैकल्पिक)</label>
+                <input id="donNameInput" type="text" maxlength="100" class="donate-input" placeholder="अपना नाम लिखें (वैकल्पिक)" />
+              </div>
+              <div class="donate-field">
+                <label for="donPhoneInput" id="donPhoneLabel">मोबाइल नंबर (वैकल्पिक)</label>
+                <input id="donPhoneInput" type="tel" maxlength="15" class="donate-input" placeholder="10 अंकों का मोबाइल नंबर" />
+              </div>
+              <div class="donate-field">
+                <label for="donEmailInput" id="donEmailLabel">ईमेल पता (वैकल्पिक)</label>
+                <input id="donEmailInput" type="email" maxlength="120" class="donate-input" placeholder="email@example.com" />
+              </div>
+              <div class="donate-field" id="donCityWrap">
+                <label for="donCityInput" id="donCityLabel">शहर / गाँव</label>
+                <input id="donCityInput" type="text" maxlength="100" class="donate-input" placeholder="उदा. पोरसा, मुरैना" />
+              </div>
+            </div>
+
+            <div class="donate-field">
+              <label for="donPurposeSelect" id="donPurposeLabel">दान का उद्देश्य</label>
+              <select id="donPurposeSelect" class="donate-input">
+                <option value="GAU_SEVA">गौ सेवा (Gau Seva)</option>
+                <option value="GREEN_FODDER">हरा चारा व पोषण (Green Fodder)</option>
+                <option value="MEDICAL_CARE">चिकित्सा व औषधि (Medical Care)</option>
+                <option value="SHED_MAINTENANCE">गौशाला संचालन (Gosala Operations)</option>
+                <option value="SHED_CONSTRUCTION">शेड व आश्रय निर्माण (Shed Care)</option>
+                <option value="GENERAL">सामान्य दान (General)</option>
+              </select>
+            </div>
+
+            <div class="section-heading" id="donModeHeading">2. भुगतान माध्यम</div>
+            <div id="donPaymentsPausedBox" class="donate-alert hidden" role="status"></div>
+            <div class="amount-chip-grid" role="group" aria-label="Payment Mode">
+              <button type="button" id="donModeUpiBtn" class="amount-chip active">UPI / QR कोड</button>
+              <button type="button" id="donModeRazorpayBtn" class="amount-chip">ऑनलाइन गेटवे (Razorpay)</button>
+            </div>
+
+            <div id="donUpiPanel" class="upi-qr-panel">
+              <div id="donUpiConfiguredBox" class="hidden">
+                <p id="donUpiIdDisplay" class="upi-vpa-label"></p>
+                <div id="donUploadedQrWrap" class="hidden upi-qr-center">
+                  <img id="donUploadedQrImg" class="don-uploaded-qr-img" src="" alt="Goshala Official UPI QR Code" />
+                </div>
+                <div id="donCanvasQrWrap" class="qr-canvas-wrap upi-qr-center">
+                  <canvas id="donUpiQrCanvas" width="160" height="160" aria-label="Goshala UPI QR Code"></canvas>
+                </div>
+                <div class="upi-action-row">
+                  <button id="donCopyUpiBtn" type="button" class="btn btn-outline btn-small">UPI कॉपी करें</button>
+                  <a id="donUpiDeepLinkBtn" href="#" class="btn btn-outline btn-small">UPI ऐप से भुगतान करें</a>
+                  <button id="donQrDownloadBtn" type="button" class="btn btn-outline btn-small">QR डाउनलोड</button>
+                  <button id="donQrShareBtn" type="button" class="btn btn-outline btn-small">QR शेयर करें</button>
+                </div>
+              </div>
+              <p id="donUpiNoticeBox" class="donate-notice-text"></p>
+              <div class="donate-field">
+                <label for="donUtrInput" id="donUtrLabel">UPI / बैंक UTR संदर्भ संख्या *</label>
+                <input id="donUtrInput" type="text" maxlength="80" class="donate-input" placeholder="उदा. 432198765432" />
+              </div>
+            </div>
+
+            <div id="donRazorpayPanel" class="upi-qr-panel hidden">
+              <p id="donRazorpayNotice" class="donate-notice-text"></p>
+              <div id="donGatewayStatusBox" class="donate-alert hidden"></div>
+              <div id="donDynamicQrWrap" class="hidden upi-qr-center">
+                <img id="donDynamicQrImg" class="don-uploaded-qr-img" src="" alt="Razorpay Dynamic UPI QR Code" />
+                <p id="donDynamicQrCaption" class="donate-notice-text"></p>
+              </div>
+              <div id="donGatewayActionRow" class="upi-action-row hidden">
+                <button id="donCheckStatusBtn" type="button" class="btn btn-outline btn-small">सर्वर से स्थिति जाँचें</button>
+                <button id="donCancelOrderBtn" type="button" class="btn btn-outline btn-small">भुगतान रद्द करें</button>
+              </div>
+            </div>
+
+            <div id="donBankDetailsBox" class="bank-details-panel hidden">
+              <div class="section-heading" id="donBankHeading">आधिकारिक बैंक खाता विवरण (NEFT / IMPS)</div>
+              <div class="bank-detail-grid">
+                <div class="detail-cell"><div class="detail-label" id="donBankHolderLbl">खाता धारक</div><div id="donBankHolderVal" class="detail-value">--</div></div>
+                <div class="detail-cell"><div class="detail-label" id="donBankNameLbl">बैंक का नाम</div><div id="donBankNameVal" class="detail-value">--</div></div>
+                <div class="detail-cell"><div class="detail-label" id="donBankAccLbl">खाता संख्या</div><div id="donBankAccVal" class="detail-value">--</div></div>
+                <div class="detail-cell"><div class="detail-label" id="donBankIfscLbl">IFSC कोड</div><div id="donBankIfscVal" class="detail-value">--</div></div>
+                <div class="detail-cell full-span"><div class="detail-label" id="donBankBranchLbl">बैंक शाखा</div><div id="donBankBranchVal" class="detail-value">--</div></div>
+              </div>
+              <div class="upi-action-row">
+                <button id="donCopyAccBtn" type="button" class="btn btn-outline btn-small">खाता सं. कॉपी</button>
+                <button id="donCopyIfscBtn" type="button" class="btn btn-outline btn-small">IFSC कॉपी</button>
+              </div>
+            </div>
+
+            <p id="donFormError" class="lookup-error hidden" role="alert"></p>
+
+            <button id="donSubmitBtn" type="submit" class="btn btn-saffron">
+              <span id="donSubmitText">दान विवरण सुरक्षित दर्ज करें</span>
+            </button>
+          </form>
+
+          <!-- Status / Pending / Verified Receipt Column -->
+          <div class="donate-status-col">
+            <div id="donPendingCard" class="care-panel hidden">
+              <div class="section-heading" id="donPendingTitle">दान दर्ज — सत्यापन प्रतीक्षारत</div>
+              <p id="donPendingBody" class="lookup-desc"></p>
+              <div class="detail-cell">
+                <div class="detail-label" id="donPendingRcptLbl">संदर्भ / रसीद संख्या</div>
+                <div id="donPendingRcptVal" class="detail-value">--</div>
+              </div>
+            </div>
+
+            <div id="donReceiptCard" class="pvc-card receipt-card hidden" aria-label="Verified Donation Receipt">
+              <div class="pvc-header">
+                <div class="pvc-org-group">
+                  <img class="pvc-logo" src="/assets/goshala-logo.jpg" alt="Logo" />
+                  <div class="pvc-org-text">
+                    <h2 id="rcptGoshalaTitle">जय भोले गौशाला समिति</h2>
+                    <div id="rcptSubTitle" class="pvc-org-subtitle">आधिकारिक सत्यापित दान रसीद</div>
+                  </div>
+                </div>
+              </div>
+              <div class="profile-sections">
+                <div class="verified-pill"><span class="verified-dot"></span><span id="rcptVerifiedStatus">VERIFIED_SUCCESS</span></div>
+                <div class="details-grid">
+                  <div class="detail-cell"><div class="detail-label" id="rcptLblNo">रसीद संख्या</div><div id="rcptValNo" class="detail-value">--</div></div>
+                  <div class="detail-cell"><div class="detail-label" id="rcptLblDate">तिथि</div><div id="rcptValDate" class="detail-value">--</div></div>
+                  <div class="detail-cell"><div class="detail-label" id="rcptLblDonor">दानदाता</div><div id="rcptValDonor" class="detail-value">--</div></div>
+                  <div class="detail-cell"><div class="detail-label" id="rcptLblAmount">राशि</div><div id="rcptValAmount" class="detail-value">--</div></div>
+                  <div class="detail-cell full-span"><div class="detail-label" id="rcptLblRef">Payment / Order ID</div><div id="rcptValRef" class="detail-value">--</div></div>
+                </div>
+                <div class="action-bar no-print">
+                  <button id="rcptPrintBtn" type="button" class="btn btn-primary btn-small">PDF / प्रिंट रसीद</button>
+                  <a id="rcptWhatsappBtn" class="btn btn-whatsapp btn-small" href="#" target="_blank" rel="noopener noreferrer">WhatsApp रसीद</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- PRIVACY POLICY PAGE (/privacy-policy)                     -->
+    <!-- ========================================================= -->
+    <section id="privacySection" class="privacy-page hidden" aria-label="Privacy Policy">
+      <article class="hero-card">
+        <div class="hero-header">
+          <div class="pvc-org-group">
+            <img
+              class="hero-logo"
+              src="/assets/goshala-logo.jpg"
+              alt="जय भोले गौशाला समिति लोगो"
+            />
+            <div class="hero-org-text">
+              <span id="privacyPortalBadge" class="hero-badge">आधिकारिक गोपनीयता नीति • Official Privacy Policy</span>
+              <h1 id="privacyHeroTitle">जय भोले गौशाला समिति — गोपनीयता नीति</h1>
+              <p id="privacyHeroSub" class="hero-slogan-main">Android ऐप और वेब पोर्टल में डेटा संग्रह, उपयोग, सुरक्षा और गोपनीयता की संपूर्ण जानकारी।</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="pvc-ribbon">
+          <span class="verified-pill">
+            <span class="verified-dot" aria-hidden="true"></span>
+            <span id="privacyTrustPill">Jay Bhole Gosala Samiti • Google Firebase (gen-lang-client-0821187064)</span>
+          </span>
+          <span id="privacyUrlChip" class="sponsor-pill">https://gen-lang-client-0821187064.web.app/privacy-policy</span>
+        </div>
+
+        <div class="privacy-body">
+          <div class="privacy-lang-bar no-print">
+            <span id="privacyLangHint" class="donate-notice-text">भाषा चुनें (Choose Language): ऊपर या यहाँ से हिन्दी और English दोनों में नीति पढ़ें।</span>
+            <div class="lang-toggle" role="group" aria-label="Privacy Policy Language Switch">
+              <button id="privacyLangHiBtn" type="button" class="lang-btn active">हिन्दी</button>
+              <button id="privacyLangEnBtn" type="button" class="lang-btn">English</button>
+            </div>
+          </div>
+
+          <!-- HINDI PRIVACY POLICY -->
+          <div id="privacyContentHi" class="privacy-section-grid" lang="hi">
+            <article class="privacy-section-card full-span">
+              <h2>1. परिचय एवं कार्यक्षेत्र</h2>
+              <p>यह गोपनीयता नीति <strong>जय भोले गौशाला समिति (Jay Bhole Gosala Samiti)</strong> — <strong>पंजीयन क्रमांक: 2404</strong>, <strong>पंजीयन दिनांक: 21/04/2022</strong> — के आधिकारिक Android ऐप एवं वेब पोर्टल (<code>https://gen-lang-client-0821187064.web.app</code>) पर लागू होती है। इस प्रणाली का उपयोग गौशाला में पंजीकृत गौवंश की डिजिटल पहचान (QR कोड), पशु चिकित्सा एवं चारा प्रबंधन, कर्मचारी कार्य संचालन, AI सहायता तथा पारदर्शी ऑनलाइन दान अभिलेखों के लिए किया जाता है।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>2. Firebase Authentication और Google Sign-In</h2>
+              <p>ऐप व वेब दान पोर्टल में लॉगिन और भूमिका-आधारित पहुँच (<strong>PUBLIC</strong>, <strong>STAFF</strong>, <strong>ADMIN</strong>) के लिए Firebase Authentication का उपयोग होता है। इसमें Android पर Google Sign-In (Credential Manager) और ईमेल/पासवर्ड साइन-इन, तथा वेब पर Google Sign-In शामिल हैं। साइन-इन करने पर आपका Firebase UID, नाम, ईमेल, प्रोफ़ाइल फोटो URL (यदि उपलब्ध हो), भाषा प्राथमिकता और भूमिका Firestore के <code>/users/{uid}</code> दस्तावेज़ में सुरक्षित सहेजी जाती है।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>3. Cloud Firestore और Firebase Storage</h2>
+              <p>ऐप और वेबसाइट का डेटा Google Firebase प्रोजेक्ट <code>gen-lang-client-0821187064</code> के Cloud Firestore और Firebase Storage (<code>gen-lang-client-0821187064.firebasestorage.app</code>) में सहेजा जाता है। इसमें उपयोगकर्ता प्रोफ़ाइल, गायों के रिकॉर्ड व स्वास्थ्य इतिहास (<code>cattle</code>, <code>cattlePhotos</code>), कर्मचारी संचालन (<code>staffAccounts</code>, <code>staffOperations</code>), सूचनाएं, गौ-सेवा गोद आवेदन (<code>sponsorships</code>), उत्पाद ऑर्डर तथा अपलोड की गई छवियां (<code>cattle_photos/</code>, <code>payment_qr/</code>, <code>product_photos/</code>, <code>notification_photos/</code>) शामिल हैं।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>4. गायों की फोटो और QR Code गोपनीयता</h2>
+              <p>प्रत्येक गाय के टैग या पहचान पत्र का QR कोड <code>https://gen-lang-client-0821187064.web.app/cattle/&lt;ANIMAL_CODE&gt;</code> पर खुलता है। केवल एडमिन द्वारा सार्वजनिक प्रदर्शन के लिए स्वीकृत (<code>publicApproved == true</code>) गायों की फोटो, नस्ल, स्वास्थ्य व चारा सारांश (<code>publicCattleCards</code>) ही QR स्कैन पर सार्वजनिक दिखता है। आंतरिक प्रशासनिक विवरण, निजी कर्मचारी जानकारी और अस्वीकृत रिकॉर्ड सार्वजनिक रूप से उपलब्ध नहीं होते।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>5. दान और भुगतान (UPI / Razorpay / Cash)</h2>
+              <p>दान, गोद सहायता या उत्पाद ऑर्डर दर्ज करते समय दानदाता का नाम (या 'गुप्त दान' विकल्प चुनने पर रसीद पर नाम गोपनीय रहता है), मोबाइल नंबर, वैकल्पिक ईमेल/शहर, राशि, उद्देश्य, भुगतान माध्यम (UPI / RAZORPAY / CASH) और UTR / ऑर्डर संदर्भ सहेजा जाता है। ऑनलाइन भुगतान व ऑर्डर सत्यापन Firebase Cloud Functions के माध्यम से सर्वर पर होता है। हम कभी भी आपके बैंक पासवर्ड, कार्ड नंबर, CVV या UPI PIN संग्रहीत नहीं करते। डिजिटल रसीद केवल सर्वर पर भुगतान स्थिति <code>VERIFIED_SUCCESS</code> होने के बाद ही सक्रिय होती है।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>6. AI Gemini सहायक और App Check</h2>
+              <p>ऐप के AI पशु-स्वास्थ्य एवं गौशाला सहायक में प्रश्न, लक्षण या वैकल्पिक रूप से गाय की फोटो साझा करने पर यह जानकारी Firebase AI Logic (Gemini) को भेजी जाती है। अनधिकृत उपयोग रोकने के लिए यह सुविधा Firebase App Check (Android रिलीज़ बिल्ड में Play Integrity तथा वेब पर reCAPTCHA Enterprise) द्वारा सुरक्षित रहती है। अधिकृत कर्मचारी आवश्यक रिपोर्ट को Firestore (<code>aiVetReports</code>) में सहेज सकते हैं।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>7. माइक्रोफ़ोन (Microphone / RECORD_AUDIO)</h2>
+              <p>AI सहायक में बोलकर प्रश्न लिखने (वॉइस इनपुट) के समय आपसे रनटाइम पर <code>RECORD_AUDIO</code> अनुमति मांगी जाती है। Android का <code>SpeechRecognizer</code> आपकी आवाज़ को टेक्स्ट में बदलता है। आपकी कच्ची ऑडियो रिकॉर्डिंग को Firebase सर्वर पर अपलोड या संग्रहीत नहीं किया जाता है।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>8. कैमरा (Camera) एवं फोटो चयन</h2>
+              <p>QR कोड स्कैन करने (CameraX / ML Kit) तथा गाय या सूचना की फोटो खींचने के लिए रनटाइम पर <code>CAMERA</code> अनुमति मांगी जाती है। कैमरे से खींची गई फोटो अस्थायी रूप से ऐप कैश (<code>FileProvider</code>) में बनती है और आपके अपलोड चुनने पर ही Storage में भेजी जाती है। गैलरी से फोटो चुनने के लिए बिना किसी स्टोरेज अनुमति वाला Android Photo Picker (<code>PickVisualMedia</code>) उपयोग किया जाता है — ऐप <code>READ_EXTERNAL_STORAGE</code> या <code>READ_MEDIA_*</code> अनुमति नहीं मांगता।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>9. सूचनाएं (Notifications) व स्थानीय डिवाइस स्टोरेज</h2>
+              <p>टीकाकरण, जांच और गौशाला अलर्ट के लिए <code>POST_NOTIFICATIONS</code> (Android 13+) एवं स्थानीय रिमाइंडर शेड्यूलिंग (<code>RECEIVE_BOOT_COMPLETED</code> / <code>AlarmManager</code>) उपयोग की जाती है। आपकी भाषा, थीम और रिमाइंडर सेटिंग्स केवल आपके डिवाइस पर Jetpack DataStore (<code>gosala_prefs</code>) व SharedPreferences (<code>gosala_reminder_store</code>) में सहेजी जाती हैं।</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>10. Google AdMob विज्ञापन</h2>
+              <p>Android ऐप के डैशबोर्ड स्क्रीन पर बैनर विज्ञापन दिखाने के लिए Google Mobile Ads SDK (AdMob) का उपयोग किया गया है। Google AdMob विज्ञापन वितरण और धोखाधड़ी रोकथाम के लिए डिवाइस Advertising ID (<code>AD_ID</code>), नेटवर्क स्थिति व बुनियादी डायग्नोस्टिक डेटा संसाधित कर सकता है (जो Google की गोपनीयता नीति के अधीन है)। प्री-रिलीज़/टेस्टिंग संस्करणों में आधिकारिक Google Test Ad IDs उपयोग होते हैं; रिलीज़ संस्करण में कॉन्फ़िगर किए गए लाइव विज्ञापन प्रदर्शित होंगे।</p>
+            </article>
+
+            <article class="privacy-section-card full-span">
+              <h2>11. डेटा सुरक्षा एवं स्व-सेवा खाता हटाना (Account Deletion)</h2>
+              <p>क्लाउड डेटा Firebase प्रोजेक्ट <code>gen-lang-client-0821187064</code> पर Firebase Authentication, App Check और Firestore/Storage Security Rules द्वारा सुरक्षित रहता है, जबकि ऐप सेटिंग्स आपके डिवाइस पर रहती हैं। अब आप Android ऐप की <strong>Profile Settings → "मेरा खाता हटाएँ"</strong> से अथवा सीधे वेबसाइट <a id="privacyDeleteLinkHi" class="privacy-contact-link" href="/delete-account">https://gen-lang-client-0821187064.web.app/delete-account</a> पर जाकर स्वयं अपना खाता हटा सकते हैं।</p>
+              <p><strong>चरण 1 (PUBLIC और STAFF):</strong> Google Sign-In या ईमेल/पासवर्ड से ताज़ा पुनः सत्यापन (Re-authentication) के बाद आपका Firebase Auth खाता, <code>/users/{uid}</code> प्रोफ़ाइल, व्यक्तिगत सूचनाएं (<code>targetUid</code>) और सूचनाओं से आपके UID संदर्भ (तथा STAFF के लिए आपकी अपनी <code>staffAccounts/{uid}</code> व <code>staffInvites</code> पहुँच) स्थायी रूप से हटा दिए जाते हैं। सुरक्षा कारणों से <strong>ADMIN</strong> खातों का विलोपन व स्वामित्व हस्तांतरण चरण 1 में उपलब्ध नहीं है।</p>
+              <p><strong>सुरक्षित रहने वाले संस्थागत अभिलेख:</strong> गौशाला लेखा पारदर्शिता व रिकॉर्ड अखंडता हेतु पुराने दान (<code>donations</code>), रसीदें, भुगतान आदेश, वित्तीय व ऑडिट लॉग, गौवंश प्रोफ़ाइल, QR कोड, अपलोड की गई फोटो, स्वास्थ्य/चारा रिकॉर्ड, गोद आवेदन, उत्पाद ऑर्डर तथा कर्मचारी कार्य लॉग सुरक्षित रखे जाते हैं। सर्वर पर विलोपन जॉब स्थिति अस्थायी रूप से बिना ईमेल/फ़ोन के सहेजी जाती है और पूर्ण होने के बाद निर्धारित समयावधि में स्वतः समाप्त हो जाती है।</p>
+            </article>
+
+            <div class="privacy-contact-box full-span">
+              <h2>12. आधिकारिक संपर्क और पंजीयन विवरण (Jay Bhole Gosala Samiti)</h2>
+              <ul class="privacy-contact-list">
+                <li><strong>संस्था का नाम:</strong> जय भोले गौशाला समिति (Jay Bhole Gosala Samiti)</li>
+                <li><strong>पंजीयन क्रमांक:</strong> 2404</li>
+                <li><strong>पंजीयन दिनांक:</strong> 21/04/2022</li>
+                <li><strong>आधिकारिक ईमेल:</strong> <a id="privacyEmailLinkHi" class="privacy-contact-link" href="mailto:jaybholegoshalasamiti0@gmail.com">jaybholegoshalasamiti0@gmail.com</a></li>
+                <li><strong>आधिकारिक मोबाइल:</strong> <a id="privacyPhoneLinkHi" class="privacy-contact-link" href="tel:8818846152">8818846152</a></li>
+                <li><strong>पता:</strong> ग्राम मेहदोरा, तहसील पोरसा, जिला मुरैना, मध्य प्रदेश, भारत।</li>
+                <li><strong>वेब गोपनीयता नीति:</strong> <code>https://gen-lang-client-0821187064.web.app/privacy-policy</code></li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- ENGLISH PRIVACY POLICY -->
+          <div id="privacyContentEn" class="privacy-section-grid hidden" lang="en">
+            <article class="privacy-section-card full-span">
+              <h2>1. Overview & Organization</h2>
+              <p>This Privacy Policy explains how <strong>Jay Bhole Gosala Samiti</strong> (जय भोले गौशाला समिति) — <strong>Registration No.: 2404</strong>, <strong>Registration Date: 21/04/2022</strong> — collects, uses, stores, and protects information across the Jay Bhole Gosala Android app and official web portal (<code>https://gen-lang-client-0821187064.web.app</code>), used for digital cattle QR profiles, veterinary care and fodder tracking, staff operations, AI assistance, and donation recordkeeping.</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>2. Firebase Authentication & Google Sign-In</h2>
+              <p>We use Firebase Authentication for account sign-in and role-based access control (<strong>PUBLIC</strong>, <strong>STAFF</strong>, <strong>ADMIN</strong>), supporting Google Sign-In (Android Credential Manager and web popup sign-in) and Email/Password authentication. Upon sign-in, your Firebase UID, display name, email address, profile photo URL (if available), language preference, and role are stored in Cloud Firestore under <code>/users/{uid}</code>.</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>3. Cloud Firestore & Firebase Storage</h2>
+              <p>Cloud records are stored in Google Firebase project <code>gen-lang-client-0821187064</code> using Cloud Firestore and Firebase Storage (<code>gen-lang-client-0821187064.firebasestorage.app</code>). This covers user profiles, cattle care/health/fodder records (<code>cattle</code>, <code>cattlePhotos</code>), staff operations (<code>staffAccounts</code>, <code>staffOperations</code>), notifications, sponsorship requests (<code>sponsorships</code>), product orders, and uploaded media (<code>cattle_photos/</code>, <code>payment_qr/</code>, <code>product_photos/</code>, <code>notification_photos/</code>).</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>4. Cattle Photos & Public QR Codes</h2>
+              <p>Each animal QR code links to <code>https://gen-lang-client-0821187064.web.app/cattle/&lt;ANIMAL_CODE&gt;</code>. Only records explicitly marked <code>publicApproved == true</code> (<code>publicCattleCards</code>) are publicly visible when a QR code is scanned. Private internal staff records, admin notes, and unapproved cattle profiles are excluded from public views.</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>5. Donations & Payments (UPI / Razorpay / Cash)</h2>
+              <p>Donation, sponsorship, and product request workflows collect donor/applicant name (or hide donor identity on receipts when Anonymous Donation is checked), mobile number, optional email/city, amount, purpose, payment mode (UPI / RAZORPAY / CASH), and UTR/payment order references. Online payment verification executes server-side via Firebase Cloud Functions. The app never stores card numbers, CVV, bank passwords, or UPI PINs. Receipts unlock strictly after verified payment status (<code>VERIFIED_SUCCESS</code>).</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>6. AI Gemini Assistant & App Check</h2>
+              <p>When you submit questions, cattle symptoms, or optional cow photos in the AI Assistant, that input is sent to Firebase AI Logic (Gemini), protected by Firebase App Check (Play Integrity on Android release builds and reCAPTCHA Enterprise on web) to prevent abuse. Authorized staff may save generated veterinary guidance in Firestore (<code>aiVetReports</code>).</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>7. Microphone Permission (RECORD_AUDIO)</h2>
+              <p><code>RECORD_AUDIO</code> runtime permission is requested only when you tap voice input inside the AI Assistant. Spoken words are transcribed into text via Android <code>SpeechRecognizer</code>. Raw voice audio files are NOT uploaded to or stored on Firebase servers.</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>8. Camera Permission & Photo Picker</h2>
+              <p><code>CAMERA</code> runtime permission is requested only for QR scanning (CameraX / ML Kit) and capturing cattle or notice photos (temporarily staged in app cache via <code>FileProvider</code> before user-confirmed upload). Gallery selection uses Android's zero-permission Photo Picker (<code>PickVisualMedia</code>); the app does not request <code>READ_EXTERNAL_STORAGE</code>, <code>READ_MEDIA_IMAGES</code>, or <code>READ_MEDIA_VIDEO</code>.</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>9. Notifications & Local Device Preferences</h2>
+              <p><code>POST_NOTIFICATIONS</code> (Android 13+) and local reminder scheduling (<code>RECEIVE_BOOT_COMPLETED</code> / <code>AlarmManager</code>) support vaccination and care alerts. Language, theme, and reminder settings are saved locally on your device in Jetpack DataStore (<code>gosala_prefs</code>) and <code>SharedPreferences</code> (<code>gosala_reminder_store</code>).</p>
+            </article>
+
+            <article class="privacy-section-card">
+              <h2>10. Google AdMob Advertising</h2>
+              <p>Dashboard screens include banner ads powered by the Google Mobile Ads SDK (AdMob). AdMob may process the device Advertising ID (<code>AD_ID</code>), network metadata, and ad interaction signals in accordance with Google's Privacy Policy. Pre-release/test builds use official Google Test Ad IDs; production builds use live AdMob units.</p>
+            </article>
+
+            <article class="privacy-section-card full-span">
+              <h2>11. Data Security &amp; Self-Service Account Deletion</h2>
+              <p>Cloud records remain stored on Google Firebase project <code>gen-lang-client-0821187064</code> protected by Firebase Authentication, App Check, and Firestore/Storage Security Rules, while UI preferences reside locally on your device. You can permanently delete your account via <strong>Profile Settings → "Delete My Account"</strong> in the Android app or directly on our standalone web portal at <a id="privacyDeleteLinkEn" class="privacy-contact-link" href="/delete-account">https://gen-lang-client-0821187064.web.app/delete-account</a>.</p>
+              <p><strong>Phase 1 Scope (PUBLIC &amp; STAFF):</strong> After fresh Google or Email/Password re-authentication, we permanently delete your Firebase Authentication login, your <code>/users/{uid}</code> profile, personal notifications targeting your UID, UID references inside notifications (and for STAFF, your own <code>staffAccounts/{uid}</code> &amp; <code>staffInvites</code> access). For institutional continuity, self-service deletion and ownership transfer for <strong>ADMIN</strong> accounts are disabled in Phase 1.</p>
+              <p><strong>Institutional Records Preserved:</strong> To maintain financial transparency and goshala audit accountability, existing donations, official receipts, payment orders/transactions, audit logs, cattle profiles, QR codes, uploaded photos, health/fodder logs, sponsorships, product orders, and staff operational history remain intact. Temporary deletion job state stores no raw email/phone and auto-expires on the server via Firestore TTL.</p>
+            </article>
+
+            <div class="privacy-contact-box full-span">
+              <h2>12. Official Contact & Registration Details (Jay Bhole Gosala Samiti)</h2>
+              <ul class="privacy-contact-list">
+                <li><strong>Organization:</strong> Jay Bhole Gosala Samiti (जय भोले गौशाला समिति)</li>
+                <li><strong>Registration Number:</strong> 2404</li>
+                <li><strong>Registration Date:</strong> 21/04/2022</li>
+                <li><strong>Official Email:</strong> <a id="privacyEmailLinkEn" class="privacy-contact-link" href="mailto:jaybholegoshalasamiti0@gmail.com">jaybholegoshalasamiti0@gmail.com</a></li>
+                <li><strong>Official Mobile:</strong> <a id="privacyPhoneLinkEn" class="privacy-contact-link" href="tel:8818846152">8818846152</a></li>
+                <li><strong>Address:</strong> Village Mehdora, Tehsil Porsa, District Morena, Madhya Pradesh, India. (ग्राम मेहदोरा, तहसील पोरसा, जिला मुरैना, मध्य प्रदेश, भारत।)</li>
+                <li><strong>Web Policy URL:</strong> <code>https://gen-lang-client-0821187064.web.app/privacy-policy</code></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SECURE ACCOUNT DELETION PAGE (/delete-account)            -->
+    <!-- ========================================================= -->
+    <section id="deleteAccountSection" class="privacy-page hidden" aria-label="Account Deletion Portal">
+      <article class="hero-card">
+        <div class="hero-header">
+          <div class="pvc-org-group">
+            <img
+              class="hero-logo"
+              src="/assets/goshala-logo.jpg"
+              alt="जय भोले गौशाला समिति लोगो"
+            />
+            <div class="hero-org-text">
+              <span id="delPortalBadge" class="hero-badge">सुरक्षित खाता विलोपन • Secure Account Deletion</span>
+              <h1 id="delHeroTitle">जय भोले गौशाला समिति — मेरा खाता हटाएँ</h1>
+              <p id="delHeroSub" class="hero-slogan-main">बिना Android ऐप इंस्टॉल किए सीधे इस वेब पेज से अपना PUBLIC या STAFF खाता सुरक्षित रूप से हटाएँ।</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="pvc-ribbon">
+          <span class="verified-pill">
+            <span class="verified-dot" aria-hidden="true"></span>
+            <span id="delTrustPill">Firebase Auth + App Check पुनः सत्यापन आवश्यक</span>
+          </span>
+          <span id="delUrlChip" class="sponsor-pill">https://gen-lang-client-0821187064.web.app/delete-account</span>
+        </div>
+
+        <div class="privacy-body">
+          <!-- What is Deleted vs Preserved Disclosure -->
+          <div class="del-auth-grid">
+            <article class="del-card del-impact-delete">
+              <h2 id="delDeletedHeading">क्या स्थायी रूप से हटाया जाएगा</h2>
+              <p id="delDeletedBody" class="donate-notice-text">• आपका Firebase Authentication लॉगिन खाता<br />• <code>/users/{uid}</code> प्रोफ़ाइल व व्यक्तिगत सूचनाएं<br />• STAFF उपयोगकर्ता की अपनी <code>staffAccounts</code> / <code>staffInvites</code> पहुँच</p>
+            </article>
+            <article class="del-card del-impact-preserve">
+              <h2 id="delPreservedHeading">क्या सुरक्षित रखा जाएगा</h2>
+              <p id="delPreservedBody" class="donate-notice-text">• सभी दान रिकॉर्ड, रसीदें व भुगतान लेन-देन<br />• गौवंश प्रोफ़ाइल, QR कोड, फोटो व स्वास्थ्य/चारा लॉग<br />• गौशाला ऑडिट लॉग, गोद अनुरोध व उत्पाद ऑर्डर</p>
+            </article>
+          </div>
+
+          <div id="delPhaseNotice" class="donate-alert">
+            चरण 1 नियम: केवल PUBLIC और STAFF उपयोगकर्ता ही स्वयं खाता हटा सकते हैं। ADMIN खातों का विलोपन व स्वामित्व हस्तांतरण सुरक्षा कारणों से अभी उपलब्ध नहीं है।
+          </div>
+
+          <!-- Signed-out Authentication Options (Google + Email/Password) -->
+          <div id="delSignedOutCard" class="del-card">
+            <h2 id="delSignedOutTitle">1. अपने खाते में साइन-इन करें</h2>
+            <p id="delSignedOutDesc" class="donate-notice-text">खाता हटाने के लिए कृपया उसी Google या ईमेल/पासवर्ड खाते से साइन-इन करें जिसे आप हटाना चाहते हैं।</p>
+
+            <button id="delGoogleSignInBtn" type="button" class="btn btn-primary">
+              Google से साइन-इन करें
+            </button>
+
+            <div class="del-divider"><span id="delOrDividerText">या ईमेल व पासवर्ड से लॉगिन करें</span></div>
+
+            <form id="delEmailAuthForm" class="donate-form-col" novalidate>
+              <div class="donate-form-grid">
+                <div class="donate-field">
+                  <label for="delEmailInput" id="delEmailLabel">ईमेल पता *</label>
+                  <input id="delEmailInput" type="email" maxlength="120" class="donate-input" placeholder="name@example.com" required />
+                </div>
+                <div class="donate-field">
+                  <label for="delPasswordInput" id="delPasswordLabel">पासवर्ड *</label>
+                  <input id="delPasswordInput" type="password" maxlength="128" class="donate-input" placeholder="अपना पासवर्ड दर्ज करें" required />
+                </div>
+              </div>
+              <button id="delEmailSignInBtn" type="submit" class="btn btn-saffron">
+                ईमेल और पासवर्ड से साइन-इन करें
+              </button>
+            </form>
+          </div>
+
+          <!-- Signed-in Re-authentication & Confirmation Card -->
+          <div id="delSignedInCard" class="del-card hidden">
+            <div class="don-auth-banner don-auth-ready">
+              <div class="don-auth-copy">
+                <strong id="delUserBadgeTitle">सक्रिय खाता</strong>
+                <span id="delUserEmailText" class="donate-notice-text">--</span>
+                <span id="delUserProviderBadge" class="donate-notice-text"></span>
+              </div>
+              <div class="don-auth-actions">
+                <button id="delSignOutBtn" type="button" class="btn btn-outline btn-small">साइन-आउट</button>
+              </div>
+            </div>
+
+            <!-- Admin Blocked Banner -->
+            <div id="delAdminBlockedCard" class="del-outcome-box del-outcome-danger hidden" role="alert">
+              <strong id="delAdminBlockedTitle">ADMIN खाता विलोपन चरण 1 में बंद है</strong>
+              <p id="delAdminBlockedBody" class="donate-notice-text">प्रशासक (ADMIN) खातों को हटाना और स्वामित्व हस्तांतरण सुरक्षा कारणों से चरण 1 में अनुमत नहीं है। केवल PUBLIC और STAFF खाते स्वयं हटाए जा सकते हैं।</p>
+            </div>
+
+            <!-- Eligible Account Flow (Reauth + Final Confirmation) -->
+            <div id="delEligibleFlowBox" class="donate-form-col">
+              <h2 id="delReauthHeading">2. ताज़ा पुनः सत्यापन (Fresh Re-authentication)</h2>
+              <p id="delReauthDesc" class="donate-notice-text">सुरक्षा के लिए अंतिम विलोपन से ठीक पहले अपनी पहचान दोबारा सत्यापित करें (लॉगिन आयु 5 मिनट से कम होनी चाहिए)।</p>
+
+              <div id="delReauthVerifiedBanner" class="donate-alert don-auth-ready hidden" role="status">
+                <span id="delReauthVerifiedText">पहचान अभी पुनः सत्यापित हो गई ✓ — नीचे अंतिम पुष्टि करें।</span>
+              </div>
+
+              <div id="delReauthPasswordWrap" class="donate-form-col hidden">
+                <div class="donate-field">
+                  <label for="delReauthPasswordInput" id="delReauthPasswordLabel">वर्तमान पासवर्ड दोबारा दर्ज करें *</label>
+                  <input id="delReauthPasswordInput" type="password" maxlength="128" class="donate-input" placeholder="वर्तमान पासवर्ड" />
+                </div>
+                <button id="delReauthPasswordBtn" type="button" class="btn btn-primary">
+                  पासवर्ड पुनः सत्यापित करें
+                </button>
+              </div>
+
+              <div id="delReauthGoogleWrap" class="hidden">
+                <button id="delReauthGoogleBtn" type="button" class="btn btn-primary">
+                  Google से अभी पुनः सत्यापन करें
+                </button>
+              </div>
+
+              <!-- Explicit Final Warning & Confirm Step -->
+              <div id="delConfirmBox" class="del-outcome-box del-outcome-warn hidden">
+                <h3 id="delConfirmWarningTitle">3. अंतिम चेतावनी — यह कार्रवाई वापस नहीं ली जा सकती</h3>
+                <p id="delConfirmWarningBody" class="donate-notice-text">बटन दबाने पर आपका Firebase खाता और व्यक्तिगत प्रोफ़ाइल हमेशा के लिए हटा दिए जाएंगे। पुराने दान, रसीदें, भुगतान व गौवंश रिकॉर्ड सुरक्षित रहेंगे।</p>
+                <label class="anon-toggle-row">
+                  <input id="delConfirmCheckbox" type="checkbox" />
+                  <span id="delConfirmCheckLabel">मैं समझता/समझती हूँ कि मेरा खाता स्थायी रूप से हटा दिया जाएगा।</span>
+                </label>
+                <button id="delExecuteBtn" type="button" class="btn btn-danger" disabled>
+                  हाँ, मेरा खाता स्थायी रूप से हटाएँ
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <p id="delFormError" class="lookup-error hidden" role="alert"></p>
+
+          <!-- Server Outcome Card (Completed / Pending Retryable / Escalated / Error) -->
+          <div id="delOutcomeCard" class="del-outcome-box hidden" aria-live="polite">
+            <h2 id="delOutcomeTitle">--</h2>
+            <p id="delOutcomeBody" class="donate-notice-text">--</p>
+            <div id="delOutcomeJobRow" class="detail-cell hidden">
+              <div class="detail-label" id="delOutcomeJobLabel">Reference / Job ID</div>
+              <div id="delOutcomeJobVal" class="detail-value">--</div>
+            </div>
+            <div class="upi-action-row no-print">
+              <button id="delRetryBtn" type="button" class="btn btn-danger btn-small hidden">पुनः प्रयास करें</button>
+              <button id="delResetFlowBtn" type="button" class="btn btn-outline btn-small hidden">दूसरे खाते से लॉगिन करें</button>
+              <a id="delOutcomeHomeBtn" href="/" class="btn btn-primary btn-small">होम डैशबोर्ड पर जाएं</a>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Full-Screen Cow Photo Lightbox -->
+    <div id="photoLightbox" class="lightbox-backdrop hidden no-print" role="dialog" aria-modal="true" aria-label="Cow Full Photo">
+      <div class="lightbox-content">
+        <button id="lightboxCloseBtn" type="button" class="lightbox-close" aria-label="बंद करें">✕</button>
+        <img id="lightboxImg" src="/assets/default-cow.jpg" alt="गौमाता पूरा फोटो" />
+        <div id="lightboxCaption" class="lightbox-caption"></div>
+      </div>
+    </div>
+
+    <!-- Pre-Payment Confirmation Modal (/donate) -->
+    <div id="donConfirmModal" class="lightbox-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="donConfirmTitle">
+      <div class="don-confirm-card">
+        <div class="section-heading" id="donConfirmKicker">भुगतान पुष्टि</div>
+        <h2 id="donConfirmTitle" class="lookup-heading">भुगतान से पहले विवरण की पुष्टि करें</h2>
+        <div id="donConfirmSummary" class="don-confirm-summary"></div>
+        <p id="donConfirmNote" class="donate-notice-text">सर्वर सत्यापन (Webhook / HMAC + API जाँच) के बाद ही आधिकारिक रसीद जारी होगी।</p>
+        <div class="action-bar">
+          <button id="donConfirmBackBtn" type="button" class="btn btn-outline btn-small">वापस जाएं / बदलें</button>
+          <button id="donConfirmProceedBtn" type="button" class="btn btn-primary btn-small">पुष्टि करें व भुगतान करें</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interactive Action Buttons (Print, PDF, WhatsApp Share) -->
+    <div id="actionBar" class="action-bar hidden no-print">
+      <button id="printBtn" type="button" class="btn btn-primary">
+        <span>प्रिंट करें</span>
+      </button>
+      <button id="pdfBtn" type="button" class="btn btn-saffron">
+        <span>PDF डाउनलोड करें</span>
+      </button>
+      <a id="whatsappBtn" class="btn btn-whatsapp" href="#" target="_blank" rel="noopener noreferrer">
+        <span>WhatsApp पर शेयर करें</span>
+      </a>
+    </div>
+    <p id="printNote" class="print-note hidden no-print">
+      PDF सहेजने के लिए प्रिंट डायलॉग में “Save as PDF / PDF के रूप में सहेजें” चुनें।
+    </p>
+  </main>
+
+  <script src="/qrcode.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
