@@ -280,15 +280,15 @@ fun AccountDeletionFlowDialog(
                                 Text(
                                     text = str(
                                         language,
-                                        "• आपका Firebase Authentication खाता (लॉगिन हमेशा के लिए बंद होगा)\n• आपकी व्यक्तिगत प्रोफ़ाइल व व्यक्तिगत सूचनाएं$staffExtraHi\n• डिवाइस पर सहेजी गई स्थानीय प्राथमिकताएं व रिमाइंडर",
-                                        "• Your Firebase Authentication account (permanently removed)\n• Your personal profile and personal notifications$staffExtraEn\n• Local app settings and scheduled reminders on this device"
+                                        "• आपका Firebase Authentication खाता (लॉगिन हमेशा के लिए बंद होगा)\n• आपकी व्यक्तिगत प्रोफ़ाइल (/users/{uid}, नाम/ईमेल/लिंक की गई प्रोफ़ाइल फोटो URL) व व्यक्तिगत सूचनाएं$staffExtraHi\n• डिवाइस पर सहेजी गई स्थानीय प्राथमिकताएं व रिमाइंडर\n• Firebase Storage: कोई व्यक्तिगत उपयोगकर्ता फ़ाइल/अवतार सहेजा नहीं जाता; सर्वर विलोपन जॉब लॉग बिना ईमेल/फ़ोन के होते हैं (एस्केलेटेड जॉब अधिकतम 30 दिन में स्वतः समाप्त)।",
+                                        "• Your Firebase Authentication account (permanently removed)\n• Your personal profile (/users/{uid}, incl. name/email/linked photo URL) and personal notifications$staffExtraEn\n• Local app settings and scheduled reminders on this device\n• Firebase Storage: no personal user files/avatars are stored; temporary server job logs contain no raw email/phone (auto-expire within 30 days max)."
                                     ),
                                     style = MaterialTheme.typography.bodySmall
                                 )
 
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = str(language, "क्या सुरक्षित रहेगा:", "What stays preserved:"),
+                                    text = str(language, "क्या सुरक्षित रहेगा (कारण व अवधि):", "What stays preserved (reason & retention):"),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = ForestGreen
@@ -296,8 +296,8 @@ fun AccountDeletionFlowDialog(
                                 Text(
                                     text = str(
                                         language,
-                                        "• सभी दान रिकॉर्ड, डिजिटल रसीदें, भुगतान आदेश, गौवंश प्रोफ़ाइल, QR कोड, फोटो व ऑडिट लॉग सुरक्षित रहेंगे।",
-                                        "• Existing donations, digital receipts, payment records, cattle profiles, QR codes, photos & audit logs remain preserved."
+                                        "• वित्तीय व लेखा अभिलेख (दान, रसीदें, भुगतान आदेश, ऑडिट लॉग): भारतीय लेखा, ऑडिट एवं पारदर्शिता नियमों के तहत 7–8 वित्तीय वर्षों (या लागू कानून अनुसार) तक सुरक्षित।\n• संस्थागत गौशाला अभिलेख (गौवंश प्रोफ़ाइल, QR कोड, स्वास्थ्य/चारा लॉग, संस्थागत Storage फोटो: cattle_photos/, product_photos/, notification_photos/, payment_qr/): निरंतर पशु देखभाल व रिकॉर्ड अखंडता हेतु सुरक्षित।",
+                                        "• Financial & audit records (donations, receipts, payments, audit logs): retained 7–8 financial years (or as required by applicable Indian law) for accounting, audit, and transparency compliance.\n• Institutional goshala records (cattle profiles, QR codes, health/fodder logs, Admin-managed Storage folders: cattle_photos/, product_photos/, notification_photos/, payment_qr/): retained for ongoing animal care and record integrity."
                                     ),
                                     style = MaterialTheme.typography.bodySmall
                                 )

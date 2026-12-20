@@ -139,7 +139,9 @@ class AccountDeletionRobolectricTest {
         composeRule.onNodeWithTag("account_deletion_dialog").assertExists()
         composeRule.onNodeWithTag("delete_impact_summary_card").assertExists()
         composeRule.onNodeWithText("क्या हटाया जाएगा:", substring = true).assertExists()
-        composeRule.onNodeWithText("क्या सुरक्षित रहेगा:", substring = true).assertExists()
+        composeRule.onNodeWithText("क्या सुरक्षित रहेगा (कारण व अवधि):", substring = true).assertExists()
+        composeRule.onNodeWithText("Firebase Storage", substring = true).assertExists()
+        composeRule.onNodeWithText("7–8 वित्तीय वर्षों", substring = true).assertExists()
         composeRule.onNodeWithTag("delete_final_confirm_btn").assertDoesNotExist()
 
         // 2. Empty password triggers validation error

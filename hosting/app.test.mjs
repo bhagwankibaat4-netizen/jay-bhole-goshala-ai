@@ -1278,14 +1278,20 @@ test('Bilingual Privacy Policy Page: routes, firebase.json rewrites, honest disc
     'PickVisualMedia',
     'Google AdMob',
     'AD_ID',
+    '02/44/01/28749/26',
+    '16/12/2026',
     '2404',
     '21/04/2022',
+    '476115',
     'jaybholegoshalasamiti0@gmail.com',
     'mailto:jaybholegoshalasamiti0@gmail.com',
     '8818846152',
     'tel:8818846152',
-    'ग्राम मेहदोरा, तहसील पोरसा, जिला मुरैना, मध्य प्रदेश, भारत।',
-    'Village Mehdora, Tehsil Porsa, District Morena, Madhya Pradesh, India.',
+    'ग्राम मेहदोरा, तहसील पोरसा, विकासखंड पोरसा, जिला मुरैना, मध्य प्रदेश – 476115.',
+    'Village Mehdora, Tehsil Porsa, Block Porsa, District Morena, Madhya Pradesh – 476115.',
+    '7–8 वित्तीय वर्षों',
+    '7–8 financial years',
+    'Jay Bhole Goshala Samiti',
     'Jay Bhole Gosala Samiti',
     'जय भोले गौशाला समिति'
   ]) {
@@ -1656,6 +1662,18 @@ test('Phase 1 Secure Account Deletion Portal: routes, rewrites, classification, 
   assert.equal(elements.get('delOutcomeCard').classList.contains('hidden'), true);
   assert.ok(elements.get('delDeletedHeading').textContent.includes('हटाया'));
   assert.ok(elements.get('delPreservedHeading').textContent.includes('सुरक्षित'));
+  assert.equal(elements.get('delDeletedBodyHi').classList.contains('hidden'), false);
+  assert.equal(elements.get('delDeletedBodyEn').classList.contains('hidden'), true);
+  assert.equal(elements.get('delPreservedBodyHi').classList.contains('hidden'), false);
+  assert.equal(elements.get('delPreservedBodyEn').classList.contains('hidden'), true);
+
+  // Switch to English and confirm bilingual bodies toggle cleanly
+  await elements.get('langEnBtn').dispatchEvent({ type: 'click' });
+  assert.equal(elements.get('delDeletedBodyHi').classList.contains('hidden'), true);
+  assert.equal(elements.get('delDeletedBodyEn').classList.contains('hidden'), false);
+  assert.equal(elements.get('delPreservedBodyHi').classList.contains('hidden'), true);
+  assert.equal(elements.get('delPreservedBodyEn').classList.contains('hidden'), false);
+  await elements.get('langHiBtn').dispatchEvent({ type: 'click' });
 
   // B. Sign in with Email and Password
   elements.get('delEmailInput').value = 'gau_bhakt@example.com';

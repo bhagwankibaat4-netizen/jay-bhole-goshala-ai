@@ -110,6 +110,10 @@ class PrivacyPolicyRobolectricTest {
 
         assertTrue("Hindi policy must mention delete-account URL", hiText.contains("/delete-account"))
         assertTrue("English policy must mention delete-account URL", enText.contains("/delete-account"))
+        assertTrue("Hindi policy must disclose 7-8 financial year retention", hiText.contains("7–8 वित्तीय वर्षों"))
+        assertTrue("English policy must disclose 7-8 financial year retention", enText.contains("7–8 financial years"))
+        assertTrue("Hindi policy must disclose 30-day TTL", hiText.contains("30 दिन"))
+        assertTrue("English policy must disclose 30-day TTL", enText.contains("30 days"))
         assertTrue("Hindi policy must specify PUBLIC & STAFF roles", hiText.contains("PUBLIC") && hiText.contains("STAFF"))
         assertTrue("English policy must specify PUBLIC & STAFF roles", enText.contains("PUBLIC") && enText.contains("STAFF"))
         assertFalse("Hindi policy must not claim delete button is missing", hiText.contains("बटन उपलब्ध नहीं है"))

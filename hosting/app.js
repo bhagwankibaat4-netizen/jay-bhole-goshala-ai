@@ -2731,6 +2731,14 @@
     setText('delTrustPill', dict.delTrustPill);
     setText('delDeletedHeading', dict.delDeletedHeading);
     setText('delPreservedHeading', dict.delPreservedHeading);
+    var isDelEn = state.lang === 'en';
+    if (el('delDeletedBodyHi')) el('delDeletedBodyHi').classList.toggle('hidden', isDelEn);
+    if (el('delDeletedBodyEn')) el('delDeletedBodyEn').classList.toggle('hidden', !isDelEn);
+    if (el('delPreservedBodyHi')) el('delPreservedBodyHi').classList.toggle('hidden', isDelEn);
+    if (el('delPreservedBodyEn')) el('delPreservedBodyEn').classList.toggle('hidden', !isDelEn);
+    if (el('delOutcomeJobLabel')) {
+      setText('delOutcomeJobLabel', isDelEn ? 'Reference / Job ID' : 'संदर्भ / जॉब ID');
+    }
     setText('delPhaseNotice', dict.delPhaseNotice);
     setText('delSignedOutTitle', dict.delSignedOutTitle);
     setText('delSignedOutDesc', dict.delSignedOutDesc);

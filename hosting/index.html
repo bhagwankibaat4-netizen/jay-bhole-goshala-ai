@@ -662,7 +662,7 @@
           <div id="privacyContentHi" class="privacy-section-grid" lang="hi">
             <article class="privacy-section-card full-span">
               <h2>1. परिचय एवं कार्यक्षेत्र</h2>
-              <p>यह गोपनीयता नीति <strong>जय भोले गौशाला समिति (Jay Bhole Gosala Samiti)</strong> — <strong>पंजीयन क्रमांक: 2404</strong>, <strong>पंजीयन दिनांक: 21/04/2022</strong> — के आधिकारिक Android ऐप एवं वेब पोर्टल (<code>https://gen-lang-client-0821187064.web.app</code>) पर लागू होती है। इस प्रणाली का उपयोग गौशाला में पंजीकृत गौवंश की डिजिटल पहचान (QR कोड), पशु चिकित्सा एवं चारा प्रबंधन, कर्मचारी कार्य संचालन, AI सहायता तथा पारदर्शी ऑनलाइन दान अभिलेखों के लिए किया जाता है।</p>
+              <p>यह गोपनीयता नीति <strong>जय भोले गौशाला समिति (Jay Bhole Goshala Samiti / Jay Bhole Gosala Samiti)</strong> — <strong>आधिकारिक सोसायटी पंजीयन क्रमांक: 02/44/01/28749/26</strong> (दिनांक: 16/12/2026) तथा पृथक <strong>पूर्व गौशाला पंजीयन क्रमांक: 2404</strong> (दिनांक: <strong>21/04/2022</strong>, पिन कोड: 476115) — के आधिकारिक Android ऐप एवं वेब पोर्टल (<code>https://gen-lang-client-0821187064.web.app</code>) पर लागू होती है। इस प्रणाली का उपयोग गौशाला में पंजीकृत गौवंश की डिजिटल पहचान (QR कोड), पशु चिकित्सा एवं चारा प्रबंधन, कर्मचारी कार्य संचालन, AI सहायता तथा पारदर्शी ऑनलाइन दान अभिलेखों के लिए किया जाता है।</p>
             </article>
 
             <article class="privacy-section-card">
@@ -713,19 +713,20 @@
             <article class="privacy-section-card full-span">
               <h2>11. डेटा सुरक्षा एवं स्व-सेवा खाता हटाना (Account Deletion)</h2>
               <p>क्लाउड डेटा Firebase प्रोजेक्ट <code>gen-lang-client-0821187064</code> पर Firebase Authentication, App Check और Firestore/Storage Security Rules द्वारा सुरक्षित रहता है, जबकि ऐप सेटिंग्स आपके डिवाइस पर रहती हैं। अब आप Android ऐप की <strong>Profile Settings → "मेरा खाता हटाएँ"</strong> से अथवा सीधे वेबसाइट <a id="privacyDeleteLinkHi" class="privacy-contact-link" href="/delete-account">https://gen-lang-client-0821187064.web.app/delete-account</a> पर जाकर स्वयं अपना खाता हटा सकते हैं।</p>
-              <p><strong>चरण 1 (PUBLIC और STAFF):</strong> Google Sign-In या ईमेल/पासवर्ड से ताज़ा पुनः सत्यापन (Re-authentication) के बाद आपका Firebase Auth खाता, <code>/users/{uid}</code> प्रोफ़ाइल, व्यक्तिगत सूचनाएं (<code>targetUid</code>) और सूचनाओं से आपके UID संदर्भ (तथा STAFF के लिए आपकी अपनी <code>staffAccounts/{uid}</code> व <code>staffInvites</code> पहुँच) स्थायी रूप से हटा दिए जाते हैं। सुरक्षा कारणों से <strong>ADMIN</strong> खातों का विलोपन व स्वामित्व हस्तांतरण चरण 1 में उपलब्ध नहीं है।</p>
-              <p><strong>सुरक्षित रहने वाले संस्थागत अभिलेख:</strong> गौशाला लेखा पारदर्शिता व रिकॉर्ड अखंडता हेतु पुराने दान (<code>donations</code>), रसीदें, भुगतान आदेश, वित्तीय व ऑडिट लॉग, गौवंश प्रोफ़ाइल, QR कोड, अपलोड की गई फोटो, स्वास्थ्य/चारा रिकॉर्ड, गोद आवेदन, उत्पाद ऑर्डर तथा कर्मचारी कार्य लॉग सुरक्षित रखे जाते हैं। सर्वर पर विलोपन जॉब स्थिति अस्थायी रूप से बिना ईमेल/फ़ोन के सहेजी जाती है और पूर्ण होने के बाद निर्धारित समयावधि में स्वतः समाप्त हो जाती है।</p>
+              <p><strong>चरण 1 (PUBLIC और STAFF):</strong> Google Sign-In या ईमेल/पासवर्ड से ताज़ा पुनः सत्यापन (Re-authentication) के बाद आपका Firebase Auth खाता, <code>/users/{uid}</code> प्रोफ़ाइल (लिंक किए गए Google फोटो URL सहित), व्यक्तिगत सूचनाएं (<code>targetUid</code>) और सूचनाओं से आपके UID संदर्भ (तथा STAFF के लिए आपकी अपनी <code>staffAccounts/{uid}</code> व <code>staffInvites</code> पहुँच) स्थायी रूप से हटा दिए जाते हैं। <strong>Firebase Storage:</strong> कोई व्यक्तिगत उपयोगकर्ता फ़ाइल/अवतार सहेजा नहीं जाता। सुरक्षा कारणों से <strong>ADMIN</strong> खातों का विलोपन व स्वामित्व हस्तांतरण चरण 1 में उपलब्ध नहीं है।</p>
+              <p><strong>सुरक्षित रहने वाले संस्थागत अभिलेख (कारण व अवधि):</strong> भारतीय लेखा, ऑडिट व पारदर्शिता नियमों के तहत पुराने दान (<code>donations</code>), रसीदें, भुगतान आदेश और वित्तीय/ऑडिट लॉग <strong>7–8 वित्तीय वर्षों (या लागू कानून अनुसार)</strong> तक सुरक्षित रखे जाते हैं। गौवंश प्रोफ़ाइल, QR कोड, संस्थागत Firebase Storage फोटो (<code>cattle_photos/</code>, <code>product_photos/</code>, <code>notification_photos/</code>, <code>payment_qr/</code>), स्वास्थ्य/चारा रिकॉर्ड, गोद आवेदन, उत्पाद ऑर्डर तथा कर्मचारी कार्य लॉग निरंतर पशु देखभाल व रिकॉर्ड अखंडता हेतु सुरक्षित रखे जाते हैं। सर्वर पर विलोपन जॉब स्थिति बिना ईमेल/फ़ोन के अस्थायी रूप से सहेजी जाती है और Firestore TTL द्वारा (एस्केलेटेड जॉब हेतु अधिकतम 30 दिन में) स्वतः समाप्त हो जाती है।</p>
             </article>
 
             <div class="privacy-contact-box full-span">
-              <h2>12. आधिकारिक संपर्क और पंजीयन विवरण (Jay Bhole Gosala Samiti)</h2>
+              <h2>12. आधिकारिक संपर्क और पंजीयन विवरण (Jay Bhole Goshala Samiti / Jay Bhole Gosala Samiti)</h2>
               <ul class="privacy-contact-list">
-                <li><strong>संस्था का नाम:</strong> जय भोले गौशाला समिति (Jay Bhole Gosala Samiti)</li>
-                <li><strong>पंजीयन क्रमांक:</strong> 2404</li>
-                <li><strong>पंजीयन दिनांक:</strong> 21/04/2022</li>
+                <li><strong>संस्था का नाम:</strong> जय भोले गौशाला समिति (Jay Bhole Goshala Samiti / Jay Bhole Gosala Samiti)</li>
+                <li><strong>आधिकारिक सोसायटी पंजीयन क्रमांक:</strong> 02/44/01/28749/26 (दिनांक: 16/12/2026)</li>
+                <li><strong>पंजीकृत कार्यालय पता (प्रमाण-पत्र अनुसार):</strong> 27 मजरा बाबू सिंह का पूरा ग्राम मेहदोरा बुधारा पोरसा, तहसील मुरैना, जिला मुरैना, मध्य प्रदेश।</li>
+                <li><strong>पूर्व गौशाला पंजीयन क्रमांक (पृथक):</strong> 2404 (पंजीयन दिनांक: 21/04/2022)</li>
                 <li><strong>आधिकारिक ईमेल:</strong> <a id="privacyEmailLinkHi" class="privacy-contact-link" href="mailto:jaybholegoshalasamiti0@gmail.com">jaybholegoshalasamiti0@gmail.com</a></li>
                 <li><strong>आधिकारिक मोबाइल:</strong> <a id="privacyPhoneLinkHi" class="privacy-contact-link" href="tel:8818846152">8818846152</a></li>
-                <li><strong>पता:</strong> ग्राम मेहदोरा, तहसील पोरसा, जिला मुरैना, मध्य प्रदेश, भारत।</li>
+                <li><strong>वास्तविक संचालन एवं संपर्क पता:</strong> ग्राम मेहदोरा, तहसील पोरसा, विकासखंड पोरसा, जिला मुरैना, मध्य प्रदेश – 476115.</li>
                 <li><strong>वेब गोपनीयता नीति:</strong> <code>https://gen-lang-client-0821187064.web.app/privacy-policy</code></li>
                 <li><strong>सेवा की शर्तें:</strong> <a id="privacyTermsLinkHi" class="privacy-contact-link" href="/terms-of-service">https://gen-lang-client-0821187064.web.app/terms-of-service</a></li>
               </ul>
@@ -736,7 +737,7 @@
           <div id="privacyContentEn" class="privacy-section-grid hidden" lang="en">
             <article class="privacy-section-card full-span">
               <h2>1. Overview & Organization</h2>
-              <p>This Privacy Policy explains how <strong>Jay Bhole Gosala Samiti</strong> (जय भोले गौशाला समिति) — <strong>Registration No.: 2404</strong>, <strong>Registration Date: 21/04/2022</strong> — collects, uses, stores, and protects information across the Jay Bhole Gosala Android app and official web portal (<code>https://gen-lang-client-0821187064.web.app</code>), used for digital cattle QR profiles, veterinary care and fodder tracking, staff operations, AI assistance, and donation recordkeeping.</p>
+              <p>This Privacy Policy explains how <strong>Jay Bhole Goshala Samiti (Jay Bhole Gosala Samiti)</strong> (जय भोले गौशाला समिति) — <strong>Official Society Reg. No.: 02/44/01/28749/26</strong> (Date: 16/12/2026) and separate <strong>Existing Gaushala Reg. No.: 2404</strong> (Date: <strong>21/04/2022</strong>, PIN: 476115) — collects, uses, stores, and protects information across the Jay Bhole Gosala Android app and official web portal (<code>https://gen-lang-client-0821187064.web.app</code>), used for digital cattle QR profiles, veterinary care and fodder tracking, staff operations, AI assistance, and donation recordkeeping.</p>
             </article>
 
             <article class="privacy-section-card">
@@ -787,19 +788,20 @@
             <article class="privacy-section-card full-span">
               <h2>11. Data Security &amp; Self-Service Account Deletion</h2>
               <p>Cloud records remain stored on Google Firebase project <code>gen-lang-client-0821187064</code> protected by Firebase Authentication, App Check, and Firestore/Storage Security Rules, while UI preferences reside locally on your device. You can permanently delete your account via <strong>Profile Settings → "Delete My Account"</strong> in the Android app or directly on our standalone web portal at <a id="privacyDeleteLinkEn" class="privacy-contact-link" href="/delete-account">https://gen-lang-client-0821187064.web.app/delete-account</a>.</p>
-              <p><strong>Phase 1 Scope (PUBLIC &amp; STAFF):</strong> After fresh Google or Email/Password re-authentication, we permanently delete your Firebase Authentication login, your <code>/users/{uid}</code> profile, personal notifications targeting your UID, UID references inside notifications (and for STAFF, your own <code>staffAccounts/{uid}</code> &amp; <code>staffInvites</code> access). For institutional continuity, self-service deletion and ownership transfer for <strong>ADMIN</strong> accounts are disabled in Phase 1.</p>
-              <p><strong>Institutional Records Preserved:</strong> To maintain financial transparency and goshala audit accountability, existing donations, official receipts, payment orders/transactions, audit logs, cattle profiles, QR codes, uploaded photos, health/fodder logs, sponsorships, product orders, and staff operational history remain intact. Temporary deletion job state stores no raw email/phone and auto-expires on the server via Firestore TTL.</p>
+              <p><strong>Phase 1 Scope (PUBLIC &amp; STAFF):</strong> After fresh Google or Email/Password re-authentication, we permanently delete your Firebase Authentication login, your <code>/users/{uid}</code> profile (including any linked Google photo URL), personal notifications targeting your UID, UID references inside notifications (and for STAFF, your own <code>staffAccounts/{uid}</code> &amp; <code>staffInvites</code> access). <strong>Firebase Storage:</strong> No personal user files or avatars are stored in Firebase Storage. For institutional continuity, self-service deletion and ownership transfer for <strong>ADMIN</strong> accounts are disabled in Phase 1.</p>
+              <p><strong>Institutional Records Preserved (Reason &amp; Retention Period):</strong> Donations, official receipts, payment orders/transactions, and financial/audit logs are retained for <strong>7–8 financial years (or as required by applicable Indian law)</strong> for statutory accounting, audit, and transparency compliance. Cattle profiles, QR codes, institutional Firebase Storage media (<code>cattle_photos/</code>, <code>product_photos/</code>, <code>notification_photos/</code>, <code>payment_qr/</code>), health/fodder logs, sponsorships, product orders, and staff operational history are retained for ongoing animal care and record integrity. Temporary deletion job state omits raw email/phone and auto-expires on the server via Firestore TTL (up to 30 days max for escalated jobs).</p>
             </article>
 
             <div class="privacy-contact-box full-span">
-              <h2>12. Official Contact & Registration Details (Jay Bhole Gosala Samiti)</h2>
+              <h2>12. Official Contact & Registration Details (Jay Bhole Goshala Samiti / Jay Bhole Gosala Samiti)</h2>
               <ul class="privacy-contact-list">
-                <li><strong>Organization:</strong> Jay Bhole Gosala Samiti (जय भोले गौशाला समिति)</li>
-                <li><strong>Registration Number:</strong> 2404</li>
-                <li><strong>Registration Date:</strong> 21/04/2022</li>
+                <li><strong>Organization:</strong> Jay Bhole Goshala Samiti / Jay Bhole Gosala Samiti (जय भोले गौशाला समिति)</li>
+                <li><strong>Official Society Registration No.:</strong> 02/44/01/28749/26 (Date: 16/12/2026)</li>
+                <li><strong>Registered Office Address (Per Certificate):</strong> 27 Majra Babu Singh Ka Pura, Village Mehdora, Budhara, Porsa, Tehsil Morena, District Morena, Madhya Pradesh.</li>
+                <li><strong>Existing Gaushala Registration No. (Separate):</strong> 2404 (Date: 21/04/2022)</li>
                 <li><strong>Official Email:</strong> <a id="privacyEmailLinkEn" class="privacy-contact-link" href="mailto:jaybholegoshalasamiti0@gmail.com">jaybholegoshalasamiti0@gmail.com</a></li>
                 <li><strong>Official Mobile:</strong> <a id="privacyPhoneLinkEn" class="privacy-contact-link" href="tel:8818846152">8818846152</a></li>
-                <li><strong>Address:</strong> Village Mehdora, Tehsil Porsa, District Morena, Madhya Pradesh, India. (ग्राम मेहदोरा, तहसील पोरसा, जिला मुरैना, मध्य प्रदेश, भारत।)</li>
+                <li><strong>Operational Gaushala &amp; Contact Address:</strong> Village Mehdora, Tehsil Porsa, Block Porsa, District Morena, Madhya Pradesh – 476115.</li>
                 <li><strong>Web Policy URL:</strong> <code>https://gen-lang-client-0821187064.web.app/privacy-policy</code></li>
                 <li><strong>Terms of Service:</strong> <a id="privacyTermsLinkEn" class="privacy-contact-link" href="/terms-of-service">https://gen-lang-client-0821187064.web.app/terms-of-service</a></li>
               </ul>
@@ -998,11 +1000,13 @@
           <div class="del-auth-grid">
             <article class="del-card del-impact-delete">
               <h2 id="delDeletedHeading">क्या स्थायी रूप से हटाया जाएगा</h2>
-              <p id="delDeletedBody" class="donate-notice-text">• आपका Firebase Authentication लॉगिन खाता<br />• <code>/users/{uid}</code> प्रोफ़ाइल व व्यक्तिगत सूचनाएं<br />• STAFF उपयोगकर्ता की अपनी <code>staffAccounts</code> / <code>staffInvites</code> पहुँच</p>
+              <p id="delDeletedBodyHi" class="donate-notice-text" lang="hi">• आपका Firebase Authentication लॉगिन खाता<br />• <code>/users/{uid}</code> प्रोफ़ाइल (लिंक Google फोटो URL सहित) व व्यक्तिगत सूचनाएं<br />• STAFF उपयोगकर्ता की अपनी <code>staffAccounts</code> / <code>staffInvites</code> पहुँच<br />• <strong>Firebase Storage:</strong> कोई व्यक्तिगत उपयोगकर्ता फ़ाइल/अवतार सहेजा नहीं जाता।<br />• अस्थायी विलोपन जॉब स्थिति (बिना ईमेल/फ़ोन): पूर्ण होने पर या अधिकतम 30 दिन में Firestore TTL द्वारा स्वतः समाप्त।</p>
+              <p id="delDeletedBodyEn" class="donate-notice-text hidden" lang="en">• Your Firebase Authentication login account<br />• <code>/users/{uid}</code> profile (including any linked Google photo URL) &amp; personal notifications<br />• For STAFF accounts: your own <code>staffAccounts</code> / <code>staffInvites</code> access<br />• <strong>Firebase Storage:</strong> No personal user files or avatars are stored.<br />• Temporary deletion job state (no raw email/phone): auto-expires via Firestore TTL (max 30 days for escalated jobs).</p>
             </article>
             <article class="del-card del-impact-preserve">
               <h2 id="delPreservedHeading">क्या सुरक्षित रखा जाएगा</h2>
-              <p id="delPreservedBody" class="donate-notice-text">• सभी दान रिकॉर्ड, रसीदें व भुगतान लेन-देन<br />• गौवंश प्रोफ़ाइल, QR कोड, फोटो व स्वास्थ्य/चारा लॉग<br />• गौशाला ऑडिट लॉग, गोद अनुरोध व उत्पाद ऑर्डर</p>
+              <p id="delPreservedBodyHi" class="donate-notice-text" lang="hi">• <strong>वित्तीय व ऑडिट अभिलेख (7–8 वित्तीय वर्ष या लागू कानून अनुसार):</strong> दान रिकॉर्ड, रसीदें, भुगतान लेन-देन व ऑडिट लॉग (लेखा, ऑडिट एवं पारदर्शिता अनुपालन हेतु)।<br />• <strong>संस्थागत गौशाला अभिलेख (निरंतर पशु देखभाल व रिकॉर्ड अखंडता हेतु):</strong> गौवंश प्रोफ़ाइल, QR कोड, स्वास्थ्य/चारा लॉग, गोद अनुरोध, उत्पाद ऑर्डर तथा संस्थागत Storage फोटो (<code>cattle_photos/</code>, <code>product_photos/</code>, <code>notification_photos/</code>, <code>payment_qr/</code>)।</p>
+              <p id="delPreservedBodyEn" class="donate-notice-text hidden" lang="en">• <strong>Financial &amp; audit records (7–8 financial years or as required by Indian law):</strong> Donations, receipts, payment orders &amp; audit logs for statutory accounting and transparency compliance.<br />• <strong>Institutional goshala records (retained for ongoing animal care &amp; record integrity):</strong> Cattle profiles, QR codes, health/fodder logs, sponsorships, product orders &amp; Admin-managed Storage folders (<code>cattle_photos/</code>, <code>product_photos/</code>, <code>notification_photos/</code>, <code>payment_qr/</code>).</p>
             </article>
           </div>
 
